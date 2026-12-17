@@ -37,6 +37,8 @@ import {
   X,
   Zap,
 } from 'lucide-react'
+import DocsPage from './DocsPage'
+import LandingPage from './LandingPage'
 import { explorerAddressUrl, explorerTransactionUrl, shortAddress } from './lib/chain'
 import {
   addPaymentOnChain,
@@ -216,7 +218,7 @@ function Button({ children, variant = 'primary', size = 'md', icon, onClick, hre
   return <button className={className} onClick={onClick} type={type} disabled={disabled}>{children}{icon}</button>
 }
 
-function LandingPage() {
+function LegacyLandingPage() {
   const [mobileMenu, setMobileMenu] = useState(false)
   const [faqOpen, setFaqOpen] = useState<number | null>(0)
   const faqs = [
@@ -868,7 +870,9 @@ function RunDetail({ run, connected, realMode, busyAction, funding, onClose, onF
 
 function App() {
   const path = window.location.pathname
-  return path.startsWith('/app') ? <AppShell /> : <LandingPage />
+  if (path.startsWith('/app')) return <AppShell />
+  if (path.startsWith('/docs')) return <DocsPage />
+  return <LandingPage />
 }
 
 export default App
