@@ -1,0 +1,6 @@
+{
+  "routes": [
+    { "path": "/", "title": "PayFlow Private" },
+    { "path": "/app", "title": "PayFlow Private App" }
+  ]
+}

@@ -1,0 +1,12 @@
+node_modules/
+dist/
+artifacts/
+cache/
+coverage/
+ignition/deployments/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+.DS_Store
+vite.log

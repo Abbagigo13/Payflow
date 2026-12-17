@@ -1,0 +1,277 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { describe, it } from 'node:test'
+
+import { network } from 'hardhat'
+import { maxUint256, toHex, zeroHash } from 'viem'
+
+void describe('PrivatePayroll', async function () {
+  const connection = await network.create()
+  const { fhevm, viem } = connection
+  const [administrator, recipientA, recipientB, outsider] = await viem.getWalletClients()
+
+  async function deploy() {
+    const token = await viem.deployContract('MockConfidentialToken')
+    const mintEncrypted = await encryptedAmount(token.address, administrator.account.address, 1_000_000)
+    await token.write.mint([administrator.account.address, mintEncrypted.externalEuint64, mintEncrypted.inputProof])
+    const payroll = await viem.deployContract('PrivatePayroll', [administrator.account.address, token.address])
+    const until = BigInt(Math.floor(Date.now() / 1000) + 86_400)
+    await token.write.setOperator([payroll.address, until, toHex(maxUint256, { size: 32 }), '0x'])
+    return payroll
+  }
+
+  async function encryptedAmount(contractAddress: `0x${string}`, userAddress: `0x${string}`, value: number) {
+    return fhevm.helpers.encryptUint64({ value, contractAddress, userAddress })
+  }
+
+  it('starts with no payroll runs', async function () {
+    const payroll = await deploy()
+    assert.equal(await payroll.read.nextRunId(), 0n)
+  })
+
+  it('stores encrypted payment values and grants access to the recipient and administrator', async function () {
+    const payroll = await deploy()
+    const encrypted = await encryptedAmount(payroll.address, administrator.account.address, 2400)
+
+    await payroll.write.createPayrollRun()
+    await payroll.write.addPayment([0n, recipientA.account.address, encrypted.externalEuint64, encrypted.inputProof])
+
+    const handle = (await payroll.read.getEncryptedPayment([0n, recipientA.account.address])) as `0x${string}`
+    assert.notEqual(handle, zeroHash)
+
+    const recipientValue = await fhevm.helpers.decryptUint64({
+      euint64: handle,
+      contractAddress: payroll.address,
+      userAddress: recipientA.account.address,
+    })
+    assert.equal(recipientValue, 2400n)
+
+    const administratorValue = await fhevm.helpers.decryptUint64({
+      euint64: handle,
+      contractAddress: payroll.address,
+      userAddress: administrator.account.address,
+    })
+    assert.equal(administratorValue, 2400n)
+
+    await assert.rejects(
+      fhevm.helpers.decryptUint64({
+        euint64: handle,
+        contractAddress: payroll.address,
+        userAddress: outsider.account.address,
+      }),
+    )
+
+    await assert.rejects(
+      fhevm.helpers.decryptUint64({
+        euint64: handle,
+        contractAddress: payroll.address,
+        userAddress: recipientB.account.address,
+      }),
+    )
+  })
+
+  it('keeps recipient payments isolated from other recipients', async function () {
+    const payroll = await deploy()
+    const amountA = await encryptedAmount(payroll.address, administrator.account.address, 5100)
+    const amountB = await encryptedAmount(payroll.address, administrator.account.address, 9200)
+
+    await payroll.write.createPayrollRun()
+    await payroll.write.addPayment([0n, recipientA.account.address, amountA.externalEuint64, amountA.inputProof])
+    await payroll.write.addPayment([0n, recipientB.account.address, amountB.externalEuint64, amountB.inputProof])
+
+    const handleA = (await payroll.read.getEncryptedPayment([0n, recipientA.account.address])) as `0x${string}`
+    const handleB = (await payroll.read.getEncryptedPayment([0n, recipientB.account.address])) as `0x${string}`
+
+    await assert.rejects(
+      fhevm.helpers.decryptUint64({
+        euint64: handleA,
+        contractAddress: payroll.address,
+        userAddress: recipientB.account.address,
+      }),
+    )
+    await assert.rejects(
+      fhevm.helpers.decryptUint64({
+        euint64: handleB,
+        contractAddress: payroll.address,
+        userAddress: recipientA.account.address,
+      }),
+    )
+  })
+
+  it('locks payment changes after approval and funding', async function () {
+    const payroll = await deploy()
+    const encrypted = await encryptedAmount(payroll.address, administrator.account.address, 1000)
+
+    await payroll.write.createPayrollRun()
+    await payroll.write.addPayment([0n, recipientA.account.address, encrypted.externalEuint64, encrypted.inputProof])
+    await payroll.write.approvePayrollRun([0n])
+
+    await assert.rejects(
+      payroll.write.addPayment([0n, recipientB.account.address, encrypted.externalEuint64, encrypted.inputProof]),
+    )
+
+    await payroll.write.fundPayrollRun([0n, '0x706179666c6f772d64656d6f2d66756e64696e672d7265660000000000000000'])
+    const run = (await payroll.read.getPayrollRun([0n])) as { status: number }
+    assert.equal(run.status, 2)
+  })
+
+  it('allows only the intended recipient to claim and rejects a second claim', async function () {
+    const payroll = await deploy()
+    const encrypted = await encryptedAmount(payroll.address, administrator.account.address, 7500)
+
+    await payroll.write.createPayrollRun()
+    await payroll.write.addPayment([0n, recipientA.account.address, encrypted.externalEuint64, encrypted.inputProof])
+    await payroll.write.approvePayrollRun([0n])
+    await payroll.write.fundPayrollRun([0n, '0x706179666c6f772d64656d6f2d66756e64696e672d7265660000000000000000'])
+
+    const outsiderPayroll = await viem.getContractAt('PrivatePayroll', payroll.address, { client: { wallet: outsider } })
+    const recipientPayroll = await viem.getContractAt('PrivatePayroll', payroll.address, { client: { wallet: recipientA } })
+    await assert.rejects(() => outsiderPayroll.write.claim([0n]))
+    await recipientPayroll.write.claim([0n])
+    await assert.rejects(() => recipientPayroll.write.claim([0n]))
+
+    assert.equal(await payroll.read.hasClaimed([0n, recipientA.account.address]), true)
+    const run = (await payroll.read.getPayrollRun([0n])) as { status: number }
+    assert.equal(run.status, 3)
+  })
+
+  it('rejects non-administrator lifecycle actions', async function () {
+    const payroll = await deploy()
+    const outsiderPayroll = await viem.getContractAt('PrivatePayroll', payroll.address, { client: { wallet: outsider } })
+    await assert.rejects(() => outsiderPayroll.write.createPayrollRun())
+    await assert.rejects(() => outsiderPayroll.write.cancelPayrollRun([0n]))
+  })
+
+  it('prevents claims from cancelled runs and blocks cancelling funded runs', async function () {
+    const payroll = await deploy()
+    const encrypted = await encryptedAmount(payroll.address, administrator.account.address, 4200)
+
+    await payroll.write.createPayrollRun()
+    await payroll.write.addPayment([0n, recipientA.account.address, encrypted.externalEuint64, encrypted.inputProof])
+    await payroll.write.approvePayrollRun([0n])
+    await payroll.write.cancelPayrollRun([0n])
+
+    await assert.rejects(
+      payroll.write.fundPayrollRun([0n, '0x706179666c6f772d64656d6f2d66756e64696e672d7265660000000000000000']),
+    )
+
+    const recipientPayroll = await viem.getContractAt('PrivatePayroll', payroll.address, { client: { wallet: recipientA } })
+    await assert.rejects(() => recipientPayroll.write.claim([0n]))
+
+    const fundedPayroll = await deploy()
+    const fundedEncrypted = await encryptedAmount(fundedPayroll.address, administrator.account.address, 4200)
+    await fundedPayroll.write.createPayrollRun()
+    await fundedPayroll.write.addPayment([0n, recipientA.account.address, fundedEncrypted.externalEuint64, fundedEncrypted.inputProof])
+    await fundedPayroll.write.approvePayrollRun([0n])
+    await fundedPayroll.write.fundPayrollRun([0n, '0x706179666c6f772d64656d6f2d66756e64696e672d7265660000000000000000'])
+    await assert.rejects(() => fundedPayroll.write.cancelPayrollRun([0n]))
+  })
+
+  it('enforces payroll lifecycle ordering and immutable approved runs', async function () {
+    const payroll = await deploy()
+    const encrypted = await encryptedAmount(payroll.address, administrator.account.address, 1200)
+
+    await payroll.write.createPayrollRun()
+    await assert.rejects(() => payroll.write.approvePayrollRun([0n]))
+
+    await payroll.write.addPayment([0n, recipientA.account.address, encrypted.externalEuint64, encrypted.inputProof])
+    await assert.rejects(() => payroll.write.addPayment([0n, recipientA.account.address, encrypted.externalEuint64, encrypted.inputProof]))
+    await assert.rejects(
+      payroll.write.fundPayrollRun([0n, '0x706179666c6f772d64656d6f2d66756e64696e672d7265660000000000000000']),
+    )
+
+    await payroll.write.approvePayrollRun([0n])
+    await assert.rejects(() => payroll.write.approvePayrollRun([0n]))
+    await assert.rejects(
+      payroll.write.addPayment([0n, recipientB.account.address, encrypted.externalEuint64, encrypted.inputProof]),
+    )
+  })
+
+  it('settles encrypted tokens on funding and claim without double spending', async function () {
+    const payroll = await deploy()
+    const tokenAddress = (await payroll.read.confidentialToken()) as `0x${string}`
+    const token = await viem.getContractAt('MockConfidentialToken', tokenAddress)
+    const encryptedA = await encryptedAmount(payroll.address, administrator.account.address, 4000)
+    const encryptedB = await encryptedAmount(payroll.address, administrator.account.address, 6000)
+
+    await payroll.write.createPayrollRun()
+    await payroll.write.addPayment([0n, recipientA.account.address, encryptedA.externalEuint64, encryptedA.inputProof])
+    await payroll.write.addPayment([0n, recipientB.account.address, encryptedB.externalEuint64, encryptedB.inputProof])
+    await payroll.write.approvePayrollRun([0n])
+    await payroll.write.fundPayrollRun([0n, '0x706179666c6f772d64656d6f2d66756e64696e672d7265660000000000000000'])
+
+    const adminBalanceHandle = (await token.read.confidentialBalanceOf([administrator.account.address])) as `0x${string}`
+    const adminBalance = await fhevm.helpers.decryptUint64({
+      euint64: adminBalanceHandle,
+      contractAddress: token.address,
+      userAddress: administrator.account.address,
+    })
+    assert.equal(adminBalance, 990_000n)
+
+    const recipientPayroll = await viem.getContractAt('PrivatePayroll', payroll.address, { client: { wallet: recipientA } })
+    await recipientPayroll.write.claim([0n])
+    await assert.rejects(() => recipientPayroll.write.claim([0n]))
+
+    const recipientBalanceHandle = (await token.read.confidentialBalanceOf([recipientA.account.address])) as `0x${string}`
+    const recipientBalance = await fhevm.helpers.decryptUint64({
+      euint64: recipientBalanceHandle,
+      contractAddress: token.address,
+      userAddress: recipientA.account.address,
+    })
+    assert.equal(recipientBalance, 4000n)
+
+    await assert.rejects(
+      fhevm.helpers.decryptUint64({
+        euint64: recipientBalanceHandle,
+        contractAddress: token.address,
+        userAddress: recipientB.account.address,
+      }),
+    )
+  })
+
+  it('requires the administrator to authorize the payroll contract as token operator', async function () {
+    const token = await viem.deployContract('MockConfidentialToken')
+    const mintEncrypted = await encryptedAmount(token.address, administrator.account.address, 100_000)
+    await token.write.mint([administrator.account.address, mintEncrypted.externalEuint64, mintEncrypted.inputProof])
+    const payroll = await viem.deployContract('PrivatePayroll', [administrator.account.address, token.address])
+    const encrypted = await encryptedAmount(payroll.address, administrator.account.address, 5000)
+
+    await payroll.write.createPayrollRun()
+    await payroll.write.addPayment([0n, recipientA.account.address, encrypted.externalEuint64, encrypted.inputProof])
+    await payroll.write.approvePayrollRun([0n])
+    await assert.rejects(
+      payroll.write.fundPayrollRun([0n, '0x706179666c6f772d64656d6f2d66756e64696e672d7265660000000000000000']),
+    )
+  })
+
+  it('never emits plaintext payment amounts in events', async function () {
+    const artifactUrl = new URL('../artifacts/contracts/PrivatePayroll.sol/PrivatePayroll.json', import.meta.url)
+    const artifact = JSON.parse(readFileSync(artifactUrl, 'utf8')) as {
+      abi: Array<{ type: string; name?: string; inputs?: Array<{ name?: string; type: string }> }>
+    }
+    const events = artifact.abi.filter((item) => item.type === 'event')
+    assert.ok(events.length > 0)
+    for (const event of events) {
+      for (const input of event.inputs ?? []) {
+        assert.doesNotMatch(input.name ?? '', /amount|value|salary|paymentAmount/i)
+      }
+    }
+
+    const payroll = await deploy()
+    const publicClient = await viem.getPublicClient()
+    const encrypted = await encryptedAmount(payroll.address, administrator.account.address, 7500)
+    await payroll.write.createPayrollRun()
+    const hash = await payroll.write.addPayment([
+      0n,
+      recipientA.account.address,
+      encrypted.externalEuint64,
+      encrypted.inputProof,
+    ])
+    const receipt = await publicClient.waitForTransactionReceipt({ hash })
+    const addedLogs = receipt.logs.filter((log) => log.address.toLowerCase() === payroll.address.toLowerCase())
+    assert.ok(addedLogs.length > 0)
+    for (const log of addedLogs) {
+      assert.equal(log.data, '0x')
+    }
+  })
+})

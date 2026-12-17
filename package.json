@@ -1,0 +1,36 @@
+{
+  "name": "payflow-private",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview --host 0.0.0.0",
+    "check": "tsc --noEmit",
+    "contracts:build": "hardhat build",
+    "contracts:typecheck": "tsc --project tsconfig.hardhat.json --noEmit",
+    "contracts:test": "hardhat test",
+    "contracts:deploy:testnet": "hardhat run scripts/deploy-private-payroll.ts --network bnbTestnet"
+  },
+  "dependencies": {
+    "@fhevm/sdk": "^0.14.10",
+    "@fhevm/solidity": "^0.14.9",
+    "@vitejs/plugin-react": "latest",
+    "encrypted-types": "^0.0.4",
+    "lucide-react": "latest",
+    "react": "latest",
+    "react-dom": "latest",
+    "viem": "^2.58.14"
+  },
+  "devDependencies": {
+    "@fhevm/hardhat-plugin-v3": "^0.14.2",
+    "@nomicfoundation/hardhat-toolbox-viem": "^5.0.7",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "hardhat": "^3.25.0",
+    "typescript": "latest",
+    "vite": "latest"
+  }
+}
