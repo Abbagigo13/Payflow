@@ -6,22 +6,58 @@ type InjectedEthereum = {
   request: (args: { method: string; params?: unknown[] }) => Promise<unknown>
   on?: (event: string, listener: (...args: unknown[]) => void) => void
   removeListener?: (event: string, listener: (...args: unknown[]) => void) => void
+  isMetaMask?: boolean
+  isOkxWallet?: boolean
+  isSubWallet?: boolean
+  isPhantom?: boolean
+}
+
+type Eip6963ProviderInfo = {
+  uuid: string
+  name: string
+  icon: string
+  rdns: string
+}
+
+type Eip6963ProviderDetail = {
+  info: Eip6963ProviderInfo
+  provider: InjectedEthereum
 }
 
 declare global {
   interface Window {
     ethereum?: InjectedEthereum
+    okxwallet?: InjectedEthereum
+    SubWallet?: InjectedEthereum
+    phantom?: { ethereum?: InjectedEthereum }
   }
+  interface WindowEventMap {
+    'eip6963:announceProvider': CustomEvent<Eip6963ProviderDetail>
+  }
+}
+
+export type WalletId = 'okx' | 'metamask' | 'subwallet' | 'phantom' | 'walletconnect'
+
+export const walletLabels: Record<WalletId, string> = {
+  okx: 'OKX Wallet',
+  metamask: 'MetaMask',
+  subwallet: 'SubWallet',
+  phantom: 'Phantom',
+  walletconnect: 'WalletConnect',
 }
 
 export type WalletConnection = {
   mode: 'wallet' | 'demo'
+  walletId?: WalletId
   address?: Address
   chainId?: number
   walletClient?: WalletClient
   publicClient: PublicClient
   onCorrectChain: boolean
 }
+
+let activeProvider: InjectedEthereum | undefined
+let activeWalletId: WalletId | undefined
 
 export function createPayflowPublicClient(): PublicClient {
   return createPublicClient({
@@ -30,23 +66,82 @@ export function createPayflowPublicClient(): PublicClient {
   })
 }
 
-export async function connectBrowserWallet(): Promise<WalletConnection> {
-  const publicClient = createPayflowPublicClient()
-  if (!window.ethereum) return { mode: 'demo', publicClient, onCorrectChain: false }
+function walletIdFromInfo(info: Eip6963ProviderInfo): WalletId | undefined {
+  const rdns = info.rdns.toLowerCase()
+  const name = info.name.toLowerCase()
+  if (rdns.includes('okx') || rdns.includes('okex') || name.includes('okx')) return 'okx'
+  if (rdns === 'io.metamask' || rdns.includes('metamask') || name.includes('metamask')) return 'metamask'
+  if (rdns.includes('subwallet') || name.includes('subwallet')) return 'subwallet'
+  if (rdns.includes('phantom') || name.includes('phantom')) return 'phantom'
+  return undefined
+}
 
-  const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' }) as string[]
+export async function discoverWalletProviders(timeoutMs = 250): Promise<Map<WalletId, InjectedEthereum>> {
+  const providers = new Map<WalletId, InjectedEthereum>()
+  if (typeof window === 'undefined') return providers
+
+  const onAnnounce = (event: Event) => {
+    const detail = (event as CustomEvent<Eip6963ProviderDetail>).detail
+    if (!detail?.provider || !detail.info) return
+    const id = walletIdFromInfo(detail.info)
+    if (id && !providers.has(id)) providers.set(id, detail.provider)
+  }
+
+  window.addEventListener('eip6963:announceProvider', onAnnounce)
+  window.dispatchEvent(new Event('eip6963:requestProvider'))
+
+  await new Promise<void>((resolve) => window.setTimeout(resolve, timeoutMs))
+  window.removeEventListener('eip6963:announceProvider', onAnnounce)
+
+  if (!providers.has('okx')) {
+    const okx = window.okxwallet ?? (window.ethereum?.isOkxWallet ? window.ethereum : undefined)
+    if (okx) providers.set('okx', okx)
+  }
+  if (!providers.has('metamask') && window.ethereum?.isMetaMask) {
+    providers.set('metamask', window.ethereum)
+  }
+  if (!providers.has('subwallet')) {
+    const subwallet = window.SubWallet ?? (window.ethereum?.isSubWallet ? window.ethereum : undefined)
+    if (subwallet) providers.set('subwallet', subwallet)
+  }
+  if (!providers.has('phantom')) {
+    const phantom = window.phantom?.ethereum ?? (window.ethereum?.isPhantom ? window.ethereum : undefined)
+    if (phantom) providers.set('phantom', phantom)
+  }
+
+  return providers
+}
+
+async function resolveWalletProvider(walletId: WalletId): Promise<InjectedEthereum> {
+  if (walletId === 'walletconnect') {
+    throw new Error('WalletConnect is not configured in this build. Choose a browser wallet extension.')
+  }
+  const providers = await discoverWalletProviders()
+  const provider = providers.get(walletId)
+  if (!provider) {
+    throw new Error(`${walletLabels[walletId]} was not detected in this browser. Install the extension and refresh.`)
+  }
+  return provider
+}
+
+async function connectWithProvider(provider: InjectedEthereum, walletId: WalletId | undefined, publicClient: PublicClient): Promise<WalletConnection> {
+  activeProvider = provider
+  activeWalletId = walletId
+
+  const accounts = await provider.request({ method: 'eth_requestAccounts' }) as string[]
   const address = accounts[0] as Address | undefined
-  if (!address) return { mode: 'demo', publicClient, onCorrectChain: false }
+  if (!address) throw new Error('No wallet account was authorized')
 
   const walletClient = createWalletClient({
     account: address,
     chain: bscTestnet,
-    transport: custom(window.ethereum),
+    transport: custom(provider),
   })
   const chainId = await walletClient.getChainId()
 
   return {
     mode: 'wallet',
+    walletId,
     address,
     chainId,
     walletClient,
@@ -55,18 +150,47 @@ export async function connectBrowserWallet(): Promise<WalletConnection> {
   }
 }
 
+export async function connectBrowserWallet(walletId?: WalletId): Promise<WalletConnection> {
+  const publicClient = createPayflowPublicClient()
+  if (!walletId) {
+    if (!window.ethereum) return { mode: 'demo', publicClient, onCorrectChain: false }
+    return connectWithProvider(window.ethereum, undefined, publicClient)
+  }
+  const provider = await resolveWalletProvider(walletId)
+  return connectWithProvider(provider, walletId, publicClient)
+}
+
+export async function reconnectBrowserWallet(): Promise<WalletConnection | null> {
+  if (!activeProvider) return null
+  return connectWithProvider(activeProvider, activeWalletId, createPayflowPublicClient())
+}
+
+export async function disconnectBrowserWallet(): Promise<void> {
+  const provider = activeProvider ?? window.ethereum
+  try {
+    await provider?.request({ method: 'wallet_revokePermissions', params: [{ eth_accounts: {} }] })
+  } catch {}
+  activeProvider = undefined
+  activeWalletId = undefined
+}
+
+function currentProvider(): InjectedEthereum | undefined {
+  return activeProvider ?? window.ethereum
+}
+
 export async function switchToPayflowChain(): Promise<void> {
-  if (!window.ethereum) throw new Error('No injected wallet was found')
+  const provider = currentProvider()
+  if (!provider) throw new Error('No wallet provider is connected')
 
   try {
-    await window.ethereum.request({
+    await provider.request({
       method: 'wallet_switchEthereumChain',
       params: [{ chainId: payflowChainParams.chainId }],
     })
   } catch (error) {
     const code = (error as { code?: number } | null)?.code
     if (code !== 4902) throw error
-    await window.ethereum.request({
+    await provider.request({
       method: 'wallet_addEthereumChain',
       params: [payflowChainParams],
     })
@@ -74,14 +198,15 @@ export async function switchToPayflowChain(): Promise<void> {
 }
 
 export async function getWalletChainId(): Promise<number | undefined> {
-  if (!window.ethereum) return undefined
-  const chainIdHex = await window.ethereum.request({ method: 'eth_chainId' }) as string
+  const provider = currentProvider()
+  if (!provider) return undefined
+  const chainIdHex = await provider.request({ method: 'eth_chainId' }) as string
   return Number.parseInt(chainIdHex, 16)
 }
 
 export function onWalletChainChanged(handler: (chainId: number) => void): () => void {
-  const ethereum = window.ethereum
-  if (!ethereum?.on || !ethereum.removeListener) return () => undefined
+  const provider = currentProvider()
+  if (!provider?.on || !provider.removeListener) return () => undefined
 
   const listener = (...args: unknown[]) => {
     const value = args[0]
@@ -89,21 +214,21 @@ export function onWalletChainChanged(handler: (chainId: number) => void): () => 
     else if (typeof value === 'number') handler(value)
   }
 
-  ethereum.on('chainChanged', listener)
-  return () => ethereum.removeListener?.('chainChanged', listener)
+  provider.on('chainChanged', listener)
+  return () => provider.removeListener?.('chainChanged', listener)
 }
 
 export function onWalletAccountsChanged(handler: (accounts: string[]) => void): () => void {
-  const ethereum = window.ethereum
-  if (!ethereum?.on || !ethereum.removeListener) return () => undefined
+  const provider = currentProvider()
+  if (!provider?.on || !provider.removeListener) return () => undefined
 
   const listener = (...args: unknown[]) => {
     const accounts = args[0]
     if (Array.isArray(accounts)) handler(accounts as string[])
   }
 
-  ethereum.on('accountsChanged', listener)
-  return () => ethereum.removeListener?.('accountsChanged', listener)
+  provider.on('accountsChanged', listener)
+  return () => provider.removeListener?.('accountsChanged', listener)
 }
 
 export function isExpectedChain(chainId: number | undefined): boolean {

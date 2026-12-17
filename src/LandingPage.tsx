@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import {
   ArrowDownToLine,
   ArrowRight,
@@ -49,7 +49,7 @@ function Eyebrow({ children, dark = false }: { children: ReactNode; dark?: boole
 
 function FeatureCard({ icon, index, title, copy, metric }: { icon: ReactNode; index: string; title: string; copy: string; metric: string }) {
   return (
-    <article className="lp-feature-card">
+    <article className="lp-feature-card lp-reveal">
       <div className="lp-feature-card-top">
         <span className="lp-feature-icon">{icon}</span>
         <span className="lp-feature-index">{index}</span>
@@ -63,7 +63,7 @@ function FeatureCard({ icon, index, title, copy, metric }: { icon: ReactNode; in
 
 function StepCard({ number, icon, title, copy }: { number: string; icon: ReactNode; title: string; copy: string }) {
   return (
-    <article className="lp-step-card">
+    <article className="lp-step-card lp-reveal">
       <div className="lp-step-top">
         <span className="lp-step-number">{number}</span>
         <span className="lp-step-icon">{icon}</span>
@@ -76,7 +76,7 @@ function StepCard({ number, icon, title, copy }: { number: string; icon: ReactNo
 
 function DocCard({ icon, title, copy, href = '/app' }: { icon: ReactNode; title: string; copy: string; href?: string }) {
   return (
-    <a className="lp-doc-card" href={href}>
+    <a className="lp-doc-card lp-reveal" href={href}>
       <span className="lp-doc-icon">{icon}</span>
       <span className="lp-doc-copy">
         <b>{title}</b>
@@ -90,9 +90,43 @@ function DocCard({ icon, title, copy, href = '/app' }: { icon: ReactNode; title:
 function LandingPage() {
   const [mobileMenu, setMobileMenu] = useState(false)
   const [faqOpen, setFaqOpen] = useState<number | null>(0)
+  const [scrollProgress, setScrollProgress] = useState(0)
+
+  useEffect(() => {
+    const updateProgress = () => {
+      const max = document.documentElement.scrollHeight - window.innerHeight
+      setScrollProgress(max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0)
+    }
+    updateProgress()
+    window.addEventListener('scroll', updateProgress, { passive: true })
+    window.addEventListener('resize', updateProgress)
+    return () => {
+      window.removeEventListener('scroll', updateProgress)
+      window.removeEventListener('resize', updateProgress)
+    }
+  }, [])
+
+  useEffect(() => {
+    const elements = Array.from(document.querySelectorAll<HTMLElement>('.lp-reveal'))
+    if (!('IntersectionObserver' in window)) {
+      elements.forEach((element) => element.classList.add('lp-visible'))
+      return
+    }
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('lp-visible')
+          observer.unobserve(entry.target)
+        }
+      })
+    }, { threshold: 0.12, rootMargin: '0px 0px -7% 0px' })
+    elements.forEach((element) => observer.observe(element))
+    return () => observer.disconnect()
+  }, [])
 
   return (
     <div className="lp-page">
+      <div className="lp-scroll-progress" style={{ transform: `scaleX(${scrollProgress})` }} />
       <header className="lp-header">
         <div className="lp-header-inner">
           <BrandMark />
@@ -103,6 +137,7 @@ function LandingPage() {
             <a href="#architecture" onClick={() => setMobileMenu(false)}>Architecture</a>
             <a href="/docs" onClick={() => setMobileMenu(false)}>Docs</a>
             <a href="#getting-started" onClick={() => setMobileMenu(false)}>Getting started</a>
+            <a className="lp-nav-cta" href="/app" onClick={() => setMobileMenu(false)}>Launch app <ArrowRight size={14} /></a>
           </nav>
           <div className="lp-header-actions">
             <a className="lp-header-link" href="/app">Open app <ArrowUpRight size={14} /></a>
@@ -153,7 +188,7 @@ function LandingPage() {
         </section>
 
         <section className="lp-section lp-problem">
-          <div className="lp-problem-card">
+          <div className="lp-problem-card lp-reveal">
             <div className="lp-problem-visual">
               <div className="lp-payroll-mock">
                 <div className="lp-payroll-mock-head">
@@ -189,7 +224,7 @@ function LandingPage() {
         <section id="features" className="lp-section lp-dark-section">
           <div className="lp-dark-glow" />
           <div className="lp-section-inner">
-            <div className="lp-split-heading">
+            <div className="lp-split-heading lp-reveal">
               <div>
                 <Eyebrow dark>Built around the privacy boundary</Eyebrow>
                 <h2>Encrypted by default. <em>Verifiable by design.</em></h2>
@@ -206,7 +241,7 @@ function LandingPage() {
 
         <section id="how-it-works" className="lp-section lp-process">
           <div className="lp-section-inner">
-            <div className="lp-centered-heading">
+            <div className="lp-centered-heading lp-reveal">
               <Eyebrow>A calmer payment flow</Eyebrow>
               <h2>Private by default. Familiar at <em>every step.</em></h2>
               <p>Encryption is part of the workflow, not a second product to learn.</p>
@@ -221,7 +256,7 @@ function LandingPage() {
         </section>
 
         <section id="architecture" className="lp-section lp-architecture">
-          <div className="lp-section-inner lp-architecture-grid">
+          <div className="lp-section-inner lp-architecture-grid lp-reveal">
             <div className="lp-architecture-copy">
               <Eyebrow>Under the hood</Eyebrow>
               <h2>Public settlement. <em>Private financial state.</em></h2>
@@ -249,7 +284,7 @@ function LandingPage() {
 
         <section id="documentation" className="lp-section lp-resources">
           <div className="lp-section-inner">
-            <div className="lp-split-heading">
+            <div className="lp-split-heading lp-reveal">
               <div>
                 <Eyebrow>Documentation</Eyebrow>
                 <h2>Understand the product before you <em>connect a wallet.</em></h2>
@@ -266,7 +301,7 @@ function LandingPage() {
         </section>
 
         <section id="getting-started" className="lp-section lp-getting-started">
-          <div className="lp-section-inner lp-getting-grid">
+          <div className="lp-section-inner lp-getting-grid lp-reveal">
             <div className="lp-getting-copy">
               <Eyebrow dark>Getting started</Eyebrow>
               <h2>From clone to confidential payroll in <em>three commands.</em></h2>
@@ -290,7 +325,7 @@ function LandingPage() {
         </section>
 
         <section id="faq" className="lp-section lp-faq">
-          <div className="lp-section-inner lp-faq-grid">
+          <div className="lp-section-inner lp-faq-grid lp-reveal">
             <div>
               <Eyebrow>Questions, answered</Eyebrow>
               <h2>Privacy should not feel <em>mysterious.</em></h2>
@@ -298,7 +333,7 @@ function LandingPage() {
             </div>
             <div className="lp-faq-list">
               {faqs.map(([question, answer], index) => (
-                <div className={`lp-faq-item ${faqOpen === index ? 'lp-faq-open' : ''}`} key={question}>
+                <div className={`lp-faq-item lp-reveal ${faqOpen === index ? 'lp-faq-open' : ''}`} key={question}>
                   <button onClick={() => setFaqOpen(faqOpen === index ? null : index)} aria-expanded={faqOpen === index}>
                     <span>{question}</span>
                     <ChevronDown size={18} />
@@ -312,7 +347,7 @@ function LandingPage() {
 
         <section className="lp-footer-cta">
           <div className="lp-footer-glow" />
-          <div className="lp-footer-cta-inner">
+          <div className="lp-footer-cta-inner lp-reveal">
             <Eyebrow dark>Private payroll for onchain teams</Eyebrow>
             <h2>Pay your contributors without publishing their <em>salaries.</em></h2>
             <div className="lp-footer-actions">

@@ -25,6 +25,7 @@ import {
   LifeBuoy,
   LoaderCircle,
   LockKeyhole,
+  LogOut,
   Menu,
   MoreHorizontal,
   PanelLeftClose,
@@ -39,6 +40,7 @@ import {
 } from 'lucide-react'
 import DocsPage from './DocsPage'
 import LandingPage from './LandingPage'
+import WalletConnectModal from './WalletConnectModal'
 import { explorerAddressUrl, explorerTransactionUrl, shortAddress } from './lib/chain'
 import {
   addPaymentOnChain,
@@ -60,12 +62,15 @@ import {
 } from './lib/privatePayroll'
 import {
   connectBrowserWallet,
+  disconnectBrowserWallet,
   getWalletChainId,
   isExpectedChain,
   onWalletAccountsChanged,
   onWalletChainChanged,
+  reconnectBrowserWallet,
   switchToPayflowChain,
   type WalletConnection,
+  type WalletId,
 } from './lib/wallet'
 import type { PublicClient, WalletClient } from 'viem'
 
@@ -383,6 +388,10 @@ function AppShell() {
   const [busyAction, setBusyAction] = useState<string | null>(null)
   const [chainLoading, setChainLoading] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
+  const [walletModalOpen, setWalletModalOpen] = useState(false)
+  const [walletConnectingId, setWalletConnectingId] = useState<WalletId | null>(null)
+  const [walletModalError, setWalletModalError] = useState<string | null>(null)
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false)
 
   const contractAddress = payrollContractAddress()
   const realMode = connected && walletMode === 'wallet' && chainOk && Boolean(contractAddress) && Boolean(walletClient) && Boolean(publicClient)
@@ -402,9 +411,30 @@ function AppShell() {
     setChainOk(connection.onCorrectChain)
   }
 
-  const connectWallet = async () => {
+  const resetWalletState = () => {
+    setConnected(false)
+    setWalletMode(null)
+    setWalletAddress(null)
+    setWalletClient(null)
+    setChainOk(false)
+    setAccountMenuOpen(false)
+    setActiveRun(null)
+    setRuns(initialRuns)
+    setActivities(initialActivities)
+    setPayments(initialPayments)
+    setRefreshKey(0)
+  }
+
+  const connectWallet = async (walletId?: WalletId) => {
+    if (!walletId) {
+      setWalletModalError(null)
+      setWalletModalOpen(true)
+      return
+    }
+    setWalletModalError(null)
+    setWalletConnectingId(walletId)
     try {
-      let connection = await connectBrowserWallet()
+      let connection = await connectBrowserWallet(walletId)
       if (connection.mode === 'wallet' && !connection.onCorrectChain) {
         try {
           await switchToPayflowChain()
@@ -415,6 +445,7 @@ function AppShell() {
         }
       }
       applyConnection(connection)
+      setWalletModalOpen(false)
       if (connection.mode === 'demo') {
         setRuns(initialRuns)
         setActivities(initialActivities)
@@ -425,9 +456,19 @@ function AppShell() {
       } else {
         showToast('Wallet connected — switch to BNB testnet to transact', 'error')
       }
-    } catch {
-      showToast('Wallet connection was cancelled', 'error')
+    } catch (error) {
+      const message = errorMessage(error)
+      setWalletModalError(message)
+      showToast(message, 'error')
+    } finally {
+      setWalletConnectingId(null)
     }
+  }
+
+  const disconnectWallet = async () => {
+    await disconnectBrowserWallet()
+    resetWalletState()
+    showToast('Wallet disconnected')
   }
 
   useEffect(() => {
@@ -438,20 +479,18 @@ function AppShell() {
     })
     const offAccounts = onWalletAccountsChanged((accounts) => {
       if (!accounts[0]) {
-        setConnected(false)
-        setWalletAddress(null)
-        setWalletClient(null)
-        setWalletMode(null)
-        setChainOk(false)
+        resetWalletState()
         return
       }
-      void connectWallet()
+      void reconnectBrowserWallet().then((connection) => {
+        if (connection) applyConnection(connection)
+      }).catch(() => undefined)
     })
     return () => {
       offChain()
       offAccounts()
     }
-  }, [])
+  }, [walletMode, walletAddress])
 
   useEffect(() => {
     if (!realMode || !contractAddress || !publicClient || !account) return
@@ -751,12 +790,13 @@ function AppShell() {
     {mobileNav && <button className="sidebar-backdrop" onClick={() => setMobileNav(false)} aria-label="Close navigation" />}
 
     <div className="app-main">
-      <header className="app-topbar"><div className="app-topbar-left"><button className="mobile-nav-trigger" onClick={() => setMobileNav(true)} aria-label="Open navigation"><Menu size={21} /></button><span className="mobile-brand"><BrandMark /></span><div className="breadcrumbs"><span>Northstar Labs</span><ArrowRight size={13} /><b>{role === 'admin' ? 'Overview' : 'My payments'}</b></div></div><div className="app-topbar-actions"><button className="testnet-pill" onClick={() => { if (connected && walletMode === 'wallet' && !chainOk) { switchToPayflowChain().then(() => { setChainOk(true); showToast('Network switched to BNB testnet') }).catch(() => showToast('Could not switch network')) } }}><span className="live-dot" /> {connected && walletMode === 'wallet' && !chainOk ? 'Switch to BNB testnet' : 'BNB testnet'}</button><button className="role-toggle" onClick={() => setRole(role === 'admin' ? 'recipient' : 'admin')}><span className="role-toggle-dot" /> View as {role === 'admin' ? 'recipient' : 'admin'} <ChevronDown size={14} /></button>{connected ? <button className="connected-wallet"><span className="wallet-avatar">U</span><span className="mono">{walletAddress ? shortAddress(walletAddress) : '0x71...A91C'}</span></button> : <Button size="sm" variant="secondary" onClick={connectWallet} icon={<WalletCards size={15} />}>Connect wallet</Button>}</div></header>
-      <main className="app-content">{role === 'admin' ? <AdminDashboard runs={runs} activities={activities} connected={connected} loading={chainLoading} realMode={realMode} busyAction={busyAction} onConnect={connectWallet} onSelectRun={setActiveRun} onFundRun={fundRun} onNewRun={createRun} /> : <RecipientDashboard payments={payments} connected={connected} loading={chainLoading} realMode={realMode} walletAddress={walletAddress} busyAction={busyAction} onConnect={connectWallet} onClaim={claimPayment} onReveal={revealPayment} />}</main>
+      <header className="app-topbar"><div className="app-topbar-left"><button className="mobile-nav-trigger" onClick={() => setMobileNav(true)} aria-label="Open navigation"><Menu size={21} /></button><span className="mobile-brand"><BrandMark /></span><div className="breadcrumbs"><span>Northstar Labs</span><ArrowRight size={13} /><b>{role === 'admin' ? 'Overview' : 'My payments'}</b></div></div><div className="app-topbar-actions"><button className="testnet-pill" onClick={() => { if (connected && walletMode === 'wallet' && !chainOk) { switchToPayflowChain().then(() => { setChainOk(true); showToast('Network switched to BNB testnet') }).catch(() => showToast('Could not switch network')) } }}><span className="live-dot" /> {connected && walletMode === 'wallet' && !chainOk ? 'Switch to BNB testnet' : 'BNB testnet'}</button><button className="role-toggle" onClick={() => setRole(role === 'admin' ? 'recipient' : 'admin')}><span className="role-toggle-dot" /> View as {role === 'admin' ? 'recipient' : 'admin'} <ChevronDown size={14} /></button>{connected ? <div className="wallet-menu-wrap"><button className="connected-wallet" onClick={() => setAccountMenuOpen((open) => !open)}><span className="wallet-avatar">U</span><span className="mono">{walletAddress ? shortAddress(walletAddress) : '0x71...A91C'}</span><ChevronDown size={14} /></button>{accountMenuOpen && <><button className="wallet-menu-backdrop" onClick={() => setAccountMenuOpen(false)} aria-label="Close wallet menu" /><div className="wallet-menu"><div className="wallet-menu-head"><span className="wallet-avatar">U</span><span><b>{walletMode === 'demo' ? 'Demo wallet' : 'Connected wallet'}</b><small className="mono">{walletAddress ? shortAddress(walletAddress) : 'Demo mode'}</small></span></div><div className="wallet-menu-status"><span className="live-dot" />{walletMode === 'demo' ? 'Demo mode' : chainOk ? 'BNB testnet' : 'Wrong network'}</div><button className="wallet-menu-disconnect" onClick={() => { void disconnectWallet() }}><LogOut size={15} /> Disconnect</button></div></>}</div> : <Button size="sm" variant="secondary" onClick={() => { void connectWallet() }} icon={<WalletCards size={15} />}>Connect wallet</Button>}</div></header>
+      <main className="app-content">{role === 'admin' ? <AdminDashboard runs={runs} activities={activities} connected={connected} loading={chainLoading} realMode={realMode} busyAction={busyAction} onConnect={() => { void connectWallet() }} onSelectRun={setActiveRun} onFundRun={fundRun} onNewRun={createRun} /> : <RecipientDashboard payments={payments} connected={connected} loading={chainLoading} realMode={realMode} walletAddress={walletAddress} busyAction={busyAction} onConnect={() => { void connectWallet() }} onClaim={claimPayment} onReveal={revealPayment} />}</main>
       <nav className="mobile-bottom-nav"><a className={role === 'admin' ? 'bottom-active' : ''} href="#overview" onClick={() => setRole('admin')}><LayoutDashboard size={18} /><span>Overview</span></a><a href="#runs" onClick={() => setRole('admin')}><ReceiptText size={18} /><span>Runs</span></a><a className={role === 'recipient' ? 'bottom-active' : ''} href="#recipient" onClick={() => setRole('recipient')}><UsersRound size={18} /><span>Payments</span></a><a href="#docs"><BookOpen size={18} /><span>More</span></a></nav>
     </div>
     {activeRun && <RunDetail run={activeRun} connected={connected} realMode={realMode} busyAction={busyAction} funding={busyAction === `fund-${activeRun.id}`} onClose={() => setActiveRun(null)} onFund={() => { void fundRun(activeRun.id) }} onRevealRecipient={(recipient) => revealRecipientAmount(activeRun, recipient)} onAddPayment={(recipient, amount) => addPayment(activeRun.id, recipient, amount)} onApprove={() => { void approveRun(activeRun.id) }} onCancel={() => { void cancelRun(activeRun.id) }} />}
     {toast && <div className={`toast toast-${toast.tone}`}>{toast.tone === 'error' ? <CircleAlert size={17} /> : <CheckCircle2 size={17} />}<span>{toast.message}</span>{toast.txHash && <a href={explorerTransactionUrl(toast.txHash)} target="_blank" rel="noreferrer">View tx <ArrowUpRight size={13} /></a>}</div>}
+    {walletModalOpen && <WalletConnectModal connectingId={walletConnectingId} error={walletModalError} onClose={() => { if (!walletConnectingId) { setWalletModalOpen(false); setWalletModalError(null) } }} onSelect={(walletId) => { void connectWallet(walletId) }} />}
   </div>
 }
 
