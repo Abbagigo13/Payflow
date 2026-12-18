@@ -2,21 +2,30 @@
 
 ## Test strategy
 
-PayFlow Private has two verification layers:
+PayFlow Private has three verification layers:
 
 1. **Contract/FHEVM tests** — security-critical behavior of `PrivatePayroll`, ACL permissions, lifecycle guards, duplicate claims, event privacy, and confidential token settlement.
-2. **Frontend build and type checks** — TypeScript strict checking, production build, and manual QA of landing and dashboard routes.
+2. **Frontend unit tests** — chain/wallet helpers and onchain-to-display mapping/formatting.
+3. **Browser smoke/e2e tests** — landing navigation, docs sidebar navigation, and dashboard demo-mode wallet modal/create/reveal flow on desktop and mobile viewports.
 
-Automated frontend e2e tests are not yet implemented. Manual QA is required for UI and wallet flows.
+Manual QA is still required for live wallet/testnet flows.
 
 ## Commands
 
 ```bash
 npm run check
+npm run test
 npm run build
 npm run contracts:typecheck
 npm run contracts:build
 npm run contracts:test
+npm run test:e2e
+```
+
+Install the Playwright Chromium browser once before e2e tests:
+
+```bash
+npx playwright install chromium
 ```
 
 Individual commands:
@@ -24,6 +33,8 @@ Individual commands:
 | Command | What it does |
 | --- | --- |
 | `npm run check` | `tsc --noEmit` on `src/` |
+| `npm run test` | Vitest unit tests (`src/lib/*.test.ts`) |
+| `npm run test:e2e` | Playwright smoke tests (`e2e/smoke.spec.ts`) |
 | `npm run build` | `tsc -b && vite build` |
 | `npm run contracts:typecheck` | TypeScript check for Hardhat config, tests, scripts |
 | `npm run contracts:build` | `hardhat build` |
@@ -104,6 +115,26 @@ Current tests (11 passing):
   ```
   Unauthorized users are expected to reject.
 
+## Frontend unit tests
+
+`npm run test` runs Vitest:
+
+- `src/lib/chain.test.ts` — BNB testnet chain ID, short address, explorer URLs.
+- `src/lib/display.test.ts` — run/payment/activity mapping, token amount formatting, error message extraction.
+- `src/lib/wallet.test.ts` — curated wallet labels and expected chain check.
+
+Current result: 10 tests passing across 3 files.
+
+## Frontend browser tests
+
+`npm run test:e2e` runs Playwright on desktop Chromium and mobile Pixel 7 viewports:
+
+- Landing page renders and Overview navigates to `/docs`.
+- Docs sidebar switches to the How it works section and updates the hash.
+- Dashboard wallet modal lists curated wallets, enters demo mode, creates a run, switches to recipient view, and reveals a payment.
+
+Current result: 6 tests passing (3 tests × 2 viewports).
+
 ## Frontend manual QA checklist
 
 Run `npm run dev` and verify both routes.
@@ -173,12 +204,12 @@ Use `deploy()` helper for tests that need a funded-ready token/payroll pair. It 
 
 ## Known test gaps
 
-- No automated frontend unit or e2e tests.
+- No automated live-wallet/testnet e2e test (demo mode is covered).
 - No test against the real BNB testnet confidential token interface.
 - No fuzz/invariant testing.
 - No gas profiling.
-- No testnet deployment smoke test yet.
-- No tests for React components or wallet event subscriptions.
+- No deep React component unit tests for every dashboard state.
+- No wallet provider extension mocking (OKX/MetaMask/SubWallet/Phantom detection is unit-tested only at the label/chain level).
 
 ## Troubleshooting
 

@@ -100,6 +100,8 @@ export type OnChainRecipientPayment = {
 
 export type OnChainActivity = {
   id: string
+  runId: number
+  eventName: string
   title: string
   detail: string
   time: string
@@ -271,6 +273,8 @@ export async function readOnChainActivity(publicClient: PublicClient, contractAd
 
     return {
       id: `${raw.transactionHash}-${raw.logIndex}`,
+      runId,
+      eventName: raw.eventName,
       title,
       detail,
       time: activityTime(timestamps.get(raw.blockNumber), raw.blockNumber),

@@ -2,7 +2,16 @@
 
 ## Status
 
-The repository is deploy-ready, but **no BNB testnet deployment has been performed from this workspace yet**. This runbook covers the intended deployment flow once you are ready to deploy.
+Deployed on BNB Smart Chain testnet (chain ID 97):
+
+| Item | Value |
+| --- | --- |
+| Payroll contract | `0x0b0792a328c2253e4f23f98875ebb7deea859971` |
+| Administrator | `0x2a9dda16f68c4e67a4a889b662be682c2e784454` |
+| Confidential token | `0xbD875FBC6048461f703691793049Da082CeF9e78` |
+| Payroll explorer | https://testnet.bscscan.com/address/0x0b0792a328c2253e4f23f98875ebb7deea859971 |
+
+The deployment block should be read from the contract creation transaction on BscScan and set as `VITE_PAYFLOW_DEPLOY_BLOCK` in `.env.local`. This runbook also covers redeployment and verification.
 
 For the shorter Phase 2 runbook, see [docs/phase-2-deployment.md](docs/phase-2-deployment.md).
 

@@ -16,6 +16,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+      - run: npm run test
       - run: npm run build
       - run: npm run contracts:typecheck
       - run: npm run contracts:test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e

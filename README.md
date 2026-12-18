@@ -138,11 +138,15 @@ npm run contracts:test
 
 ```bash
 npm run check
+npm run test
 npm run build
 npm run contracts:typecheck
 npm run contracts:build
 npm run contracts:test
+npm run test:e2e
 ```
+
+`npm run test` runs Vitest unit tests. `npm run test:e2e` runs Playwright smoke tests against desktop and mobile viewports (install Chromium once with `npx playwright install chromium`).
 
 ## Environment variables
 
@@ -196,6 +200,20 @@ payflow/
 ├── setup.md
 └── README.md
 ```
+
+## BNB testnet deployment
+
+Deployed on BNB Smart Chain testnet (chain ID 97):
+
+| Item | Value |
+| --- | --- |
+| Payroll contract | `0x0b0792a328c2253e4f23f98875ebb7deea859971` |
+| Administrator | `0x2a9dda16f68c4e67a4a889b662be682c2e784454` |
+| Confidential token | `0xbD875FBC6048461f703691793049Da082CeF9e78` |
+| Payroll explorer | https://testnet.bscscan.com/address/0x0b0792a328c2253e4f23f98875ebb7deea859971 |
+| Token explorer | https://testnet.bscscan.com/address/0xbD875FBC6048461f703691793049Da082CeF9e78 |
+
+Set `VITE_PAYFLOW_PAYROLL_ADDRESS=0x0b0792a328c2253e4f23f98875ebb7deea859971` and `VITE_PAYFLOW_DEPLOY_BLOCK` to the deployment block from BscScan in `.env.local`.
 
 ## Privacy and security model
 

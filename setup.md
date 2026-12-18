@@ -86,10 +86,18 @@ Expected result: all tests passing (currently 11).
 
 ```bash
 npm run check                # TypeScript frontend check
+npm run test                 # Vitest frontend unit tests
 npm run build                # TypeScript build + Vite production build
 npm run contracts:typecheck  # Hardhat config/test/script TypeScript check
 npm run contracts:build      # Compile Solidity contracts
 npm run contracts:test       # Run FHEVM contract tests
+npm run test:e2e             # Playwright browser smoke tests
+```
+
+Install the Playwright Chromium browser once before running e2e tests:
+
+```bash
+npx playwright install chromium
 ```
 
 ## Project layout

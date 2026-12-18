@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ChevronRight, LoaderCircle, WalletCards, X } from 'lucide-react'
+import { ArrowRight, ChevronRight, LoaderCircle, WalletCards, X } from 'lucide-react'
 import { discoverWalletProviders, type WalletId } from './lib/wallet'
 
 export type WalletChoice = {
@@ -25,11 +25,12 @@ export function WalletLogo({ logo }: { logo: string }) {
   return <span className="wc-logo wc-logo-walletconnect" aria-hidden="true"><i /><i /><i /><i /></span>
 }
 
-export default function WalletConnectModal({ connectingId, error, onClose, onSelect }: {
+export default function WalletConnectModal({ connectingId, error, onClose, onSelect, onDemo }: {
   connectingId: WalletId | null
   error: string | null
   onClose: () => void
   onSelect: (walletId: WalletId) => void
+  onDemo: () => void
 }) {
   const [detected, setDetected] = useState<Partial<Record<WalletId, boolean>>>({})
 
@@ -89,6 +90,7 @@ export default function WalletConnectModal({ connectingId, error, onClose, onSel
             )
           })}
         </div>
+        <button className="wc-demo" onClick={onDemo} disabled={Boolean(connectingId)}>Continue in demo mode <ArrowRight size={15} /></button>
         <div className="wc-foot"><span className="wc-dot" /> BNB testnet only · BNB testnet is added and selected for you</div>
       </section>
     </div>

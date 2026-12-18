@@ -146,9 +146,11 @@ Run:
 
 ```bash
 npm run check
+npm run test
 npm run build
 npm run contracts:typecheck
 npm run contracts:test
+npm run test:e2e
 ```
 
 If contracts changed, also run:

@@ -1,6 +1,14 @@
 # Phase 2 deployment runbook
 
-PayFlow Private Phase 2 deploys the encrypted payroll core to BNB Smart Chain testnet. The contract stores payroll amounts as Zama FHE `euint64` handles, grants access to the recipient and administrator, and records the payroll lifecycle and claim state.
+PayFlow Private Phase 2 deploys the encrypted payroll core to BNB Smart Chain testnet.
+
+Current testnet deployment:
+
+| Item | Value |
+| --- | --- |
+| Payroll contract | `0x0b0792a328c2253e4f23f98875ebb7deea859971` |
+| Administrator | `0x2a9dda16f68c4e67a4a889b662be682c2e784454` |
+| Confidential token | `0xbD875FBC6048461f703691793049Da082CeF9e78` | The contract stores payroll amounts as Zama FHE `euint64` handles, grants access to the recipient and administrator, and records the payroll lifecycle and claim state.
 
 The current contract slice does not transfer confidential tokens. `fundPayrollRun` records an externally verified funding reference, and `claim` records an authorized recipient claim. The confidential token settlement adapter is the next contract milestone.
 

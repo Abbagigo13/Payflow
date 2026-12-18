@@ -10,3 +10,6 @@ ignition/deployments/
 !.env.example
 .DS_Store
 vite.log
+test-results/
+playwright-report/
+blob-report/
