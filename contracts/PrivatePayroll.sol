@@ -1,21 +1,34 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.27;
 
-import {FHE, euint64, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
+import {FHE, euint64, ebool, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
 import {ZamaBscConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 import {IConfidentialToken} from "./interfaces/IConfidentialToken.sol";
 
 /// @title PayFlow Private payroll core
 /// @notice Stores payroll amounts as encrypted handles and enforces recipient-scoped access.
-/// @dev This first slice deliberately separates encrypted payroll state from token settlement.
-///      The confidential token adapter will be added after its BNB testnet interface is pinned.
+/// @dev Settlement uses an ERC-7984 confidential token. ERC-7984 transfers never revert on an
+///      insufficient balance: they silently move 0 and return the amount actually moved.
+///      This contract therefore records, per run, an encrypted "fully funded" flag and only
+///      pays claims for runs that were really funded, so one run can never be paid out of
+///      tokens that belong to another run.
+///
+///      Safety properties added on top of the basic lifecycle:
+///      - Overflow-safe totals: if adding a payment would overflow the encrypted `uint64` run
+///        total, that payment is stored as an encrypted 0 instead, so the total can never wrap
+///        around and become smaller than the real sum. The administrator can decrypt every
+///        payment before approving the run and will see the 0.
+///      - Claim window: a funded run can be claimed for `CLAIM_WINDOW` after funding. After that,
+///        claims are closed and the administrator can pull back whatever was never claimed with
+///        `reclaimUnclaimed`, so tokens can not be locked in this contract forever.
 contract PrivatePayroll is ZamaBscConfig {
     enum PayrollStatus {
         Draft,
         Approved,
         Funded,
         Completed,
-        Cancelled
+        Cancelled,
+        Expired
     }
 
     struct PayrollRun {
@@ -32,6 +45,9 @@ contract PrivatePayroll is ZamaBscConfig {
         bool exists;
     }
 
+    /// @notice How long recipients can claim after a run is funded.
+    uint64 public constant CLAIM_WINDOW = 90 days;
+
     address public immutable administrator;
     address public immutable confidentialToken;
     uint256 public nextRunId;
@@ -40,6 +56,13 @@ contract PrivatePayroll is ZamaBscConfig {
     mapping(uint256 runId => address[]) private _recipients;
     mapping(uint256 runId => mapping(address recipient => Payment)) private _payments;
     mapping(uint256 runId => euint64) private _runTotals;
+    /// @dev Encrypted flag: true only if the token really moved the full run total into this contract.
+    mapping(uint256 runId => ebool) private _fundedOk;
+    /// @dev Encrypted amount of this run's funds that recipients have not claimed yet.
+    mapping(uint256 runId => euint64) private _unclaimed;
+    mapping(uint256 runId => uint64) private _claimDeadline;
+
+    uint256 private _reentrancyStatus = 1;
 
     error NotAdministrator();
     error InvalidRecipient();
@@ -48,6 +71,9 @@ contract PrivatePayroll is ZamaBscConfig {
     error DuplicateRecipient();
     error UnknownPayment();
     error AlreadyClaimed();
+    error Reentrancy();
+    error ClaimWindowOpen();
+    error ClaimWindowClosed();
 
     event PayrollRunCreated(uint256 indexed runId, uint64 createdAt);
     event PaymentAdded(uint256 indexed runId, address indexed recipient);
@@ -56,10 +82,18 @@ contract PrivatePayroll is ZamaBscConfig {
     event PaymentClaimed(uint256 indexed runId, address indexed recipient);
     event PayrollRunCompleted(uint256 indexed runId);
     event PayrollRunCancelled(uint256 indexed runId);
+    event PayrollRunExpired(uint256 indexed runId);
 
     modifier onlyAdministrator() {
         if (msg.sender != administrator) revert NotAdministrator();
         _;
+    }
+
+    modifier nonReentrant() {
+        if (_reentrancyStatus != 1) revert Reentrancy();
+        _reentrancyStatus = 2;
+        _;
+        _reentrancyStatus = 1;
     }
 
     constructor(address administrator_, address confidentialToken_) {
@@ -79,6 +113,9 @@ contract PrivatePayroll is ZamaBscConfig {
         emit PayrollRunCreated(runId, uint64(block.timestamp));
     }
 
+    /// @notice Adds an encrypted payment to a draft run.
+    /// @dev If adding the payment would overflow the encrypted run total, the payment is stored
+    ///      as an encrypted 0 and the total is left unchanged.
     function addPayment(
         uint256 runId,
         address recipient,
@@ -90,12 +127,25 @@ contract PrivatePayroll is ZamaBscConfig {
         if (recipient == address(0)) revert InvalidRecipient();
         if (_payments[runId][recipient].exists) revert DuplicateRecipient();
 
-        euint64 amount = FHE.fromExternal(encryptedAmount, inputProof);
+        euint64 requested = FHE.fromExternal(encryptedAmount, inputProof);
+        euint64 amount;
+        euint64 runTotal;
+        if (run.recipientCount == 0) {
+            amount = requested;
+            runTotal = requested;
+        } else {
+            euint64 previousTotal = _runTotals[runId];
+            euint64 candidateTotal = FHE.add(previousTotal, requested);
+            // An unsigned addition wrapped around exactly when the result is smaller than an operand.
+            ebool noOverflow = FHE.ge(candidateTotal, previousTotal);
+            amount = FHE.select(noOverflow, requested, FHE.asEuint64(0));
+            runTotal = FHE.select(noOverflow, candidateTotal, previousTotal);
+        }
+
         FHE.allowThis(amount);
         FHE.allow(amount, recipient);
         FHE.allow(amount, administrator);
 
-        euint64 runTotal = run.recipientCount == 0 ? amount : FHE.add(_runTotals[runId], amount);
         FHE.allowThis(runTotal);
         FHE.allow(runTotal, administrator);
         _runTotals[runId] = runTotal;
@@ -120,28 +170,48 @@ contract PrivatePayroll is ZamaBscConfig {
 
     /// @notice Pulls the encrypted run total from the administrator into the payroll contract.
     /// @dev The administrator must first authorize this contract as an operator on the confidential token.
-    function fundPayrollRun(uint256 runId, bytes32 fundingReference) external onlyAdministrator {
+    ///      The token does NOT revert when the administrator's balance is too low: it moves 0 instead.
+    ///      The returned `transferred` amount is compared with the run total and the (encrypted)
+    ///      result is stored, so claims only pay out for runs that were fully funded.
+    ///      The administrator can decrypt the flag via `getFundedFlag`.
+    ///      Funding starts the claim window.
+    function fundPayrollRun(uint256 runId, bytes32 fundingReference) external onlyAdministrator nonReentrant {
         PayrollRun storage run = _run(runId);
         if (run.status != PayrollStatus.Approved) revert InvalidStatus();
 
         run.status = PayrollStatus.Funded;
+        _claimDeadline[runId] = uint64(block.timestamp) + CLAIM_WINDOW;
 
         euint64 total = _runTotals[runId];
         FHE.allowTransient(total, confidentialToken);
-        IConfidentialToken(confidentialToken).confidentialTransferFrom(
+        euint64 transferred = IConfidentialToken(confidentialToken).confidentialTransferFrom(
             administrator,
             address(this),
             externalEuint64.wrap(euint64.unwrap(total)),
             ""
         );
 
+        ebool fundedOk = FHE.eq(transferred, total);
+        FHE.allowThis(fundedOk);
+        FHE.allow(fundedOk, administrator);
+        _fundedOk[runId] = fundedOk;
+
+        // What this run really holds: the full total if funding worked, otherwise 0.
+        euint64 unclaimed = FHE.select(fundedOk, total, FHE.asEuint64(0));
+        FHE.allowThis(unclaimed);
+        FHE.allow(unclaimed, administrator);
+        _unclaimed[runId] = unclaimed;
+
         emit PayrollRunFunded(runId, fundingReference);
     }
 
     /// @notice Transfers the recipient's encrypted payment from the payroll contract.
-    function claim(uint256 runId) external {
+    /// @dev If the run was not fully funded, the payout is an encrypted 0 so that this run can
+    ///      never spend tokens that belong to a different run.
+    function claim(uint256 runId) external nonReentrant {
         PayrollRun storage run = _run(runId);
         if (run.status != PayrollStatus.Funded) revert InvalidStatus();
+        if (block.timestamp > _claimDeadline[runId]) revert ClaimWindowClosed();
         Payment storage payment = _payments[runId][msg.sender];
         if (!payment.exists) revert UnknownPayment();
         if (payment.claimed) revert AlreadyClaimed();
@@ -149,11 +219,18 @@ contract PrivatePayroll is ZamaBscConfig {
         payment.claimed = true;
         run.claimedCount += 1;
 
-        euint64 amount = payment.encryptedAmount;
-        FHE.allowTransient(amount, confidentialToken);
+        euint64 payout = FHE.select(_fundedOk[runId], payment.encryptedAmount, FHE.asEuint64(0));
+
+        // Payouts of a run never exceed what the run holds, so this subtraction can not underflow.
+        euint64 remaining = FHE.sub(_unclaimed[runId], payout);
+        FHE.allowThis(remaining);
+        FHE.allow(remaining, administrator);
+        _unclaimed[runId] = remaining;
+
+        FHE.allowTransient(payout, confidentialToken);
         IConfidentialToken(confidentialToken).confidentialTransfer(
             msg.sender,
-            externalEuint64.wrap(euint64.unwrap(amount)),
+            externalEuint64.wrap(euint64.unwrap(payout)),
             ""
         );
 
@@ -165,9 +242,34 @@ contract PrivatePayroll is ZamaBscConfig {
         }
     }
 
+    /// @notice After the claim window has closed, returns everything that was not claimed to the administrator.
+    /// @dev Moves exactly this run's encrypted unclaimed balance, never funds of other runs.
+    function reclaimUnclaimed(uint256 runId) external onlyAdministrator nonReentrant {
+        PayrollRun storage run = _run(runId);
+        if (run.status != PayrollStatus.Funded) revert InvalidStatus();
+        if (block.timestamp <= _claimDeadline[runId]) revert ClaimWindowOpen();
+
+        run.status = PayrollStatus.Expired;
+
+        euint64 remaining = _unclaimed[runId];
+        FHE.allowTransient(remaining, confidentialToken);
+        IConfidentialToken(confidentialToken).confidentialTransfer(
+            administrator,
+            externalEuint64.wrap(euint64.unwrap(remaining)),
+            ""
+        );
+
+        emit PayrollRunExpired(runId);
+    }
+
     function cancelPayrollRun(uint256 runId) external onlyAdministrator {
         PayrollRun storage run = _run(runId);
-        if (run.status == PayrollStatus.Funded || run.status == PayrollStatus.Completed || run.status == PayrollStatus.Cancelled) {
+        if (
+            run.status == PayrollStatus.Funded ||
+            run.status == PayrollStatus.Completed ||
+            run.status == PayrollStatus.Cancelled ||
+            run.status == PayrollStatus.Expired
+        ) {
             revert InvalidStatus();
         }
         run.status = PayrollStatus.Cancelled;
@@ -192,6 +294,24 @@ contract PrivatePayroll is ZamaBscConfig {
     function getEncryptedTotal(uint256 runId) external view returns (euint64) {
         _run(runId);
         return _runTotals[runId];
+    }
+
+    /// @notice Encrypted "fully funded" flag for a run. Only the administrator can decrypt it.
+    function getFundedFlag(uint256 runId) external view returns (ebool) {
+        _run(runId);
+        return _fundedOk[runId];
+    }
+
+    /// @notice Encrypted amount of this run that has not been claimed yet. Only the administrator can decrypt it.
+    function getEncryptedUnclaimed(uint256 runId) external view returns (euint64) {
+        _run(runId);
+        return _unclaimed[runId];
+    }
+
+    /// @notice Last timestamp at which recipients can claim. 0 until the run is funded.
+    function getClaimDeadline(uint256 runId) external view returns (uint64) {
+        _run(runId);
+        return _claimDeadline[runId];
     }
 
     function hasClaimed(uint256 runId, address recipient) external view returns (bool) {
