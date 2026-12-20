@@ -77,6 +77,17 @@ PORT=8787
 CORS_ORIGIN=http://localhost:5173
 ```
 
+Optional notification delivery providers:
+
+```bash
+NOTIFICATION_WEBHOOK_URL=
+NOTIFICATION_WEBHOOK_SECRET=
+RESEND_API_KEY=
+NOTIFICATION_FROM_EMAIL=PayFlow Private <notifications@your-domain.example>
+```
+
+Members can have an optional email in the workspace; when `RESEND_API_KEY` is set, notifications are also emailed. When `NOTIFICATION_WEBHOOK_URL` is set, every notification is posted to that webhook. Delivery status is recorded on each notification (`in_app`, `delivered`, or `failed`).
+
 Run the migration and start the API in a second terminal:
 
 ```bash

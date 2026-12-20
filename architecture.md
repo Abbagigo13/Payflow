@@ -351,6 +351,10 @@ The `/workspace` route adds the roadmap product features on top of the payroll c
 - **Backend:** `server/src/index.ts` Express API with wallet nonce + EIP-191 signature verification, opaque session tokens, and role checks (`owner`, `admin`, `treasurer`, `viewer`).
 - **Database:** PostgreSQL schema in `server/db/schema.sql`, applied with `npm run db:migrate`. Tables cover auth nonces/sessions, organizations/members, notification preferences/notifications, compliance reports, treasury policies, and treasury approvals.
 - **Privacy boundary:** the API rejects metadata/summary objects containing sensitive key names (`amount`, `salary`, `compensation`, `wage`, `rate`, `plaintext`). Compliance reports are generated from public run/event metadata only. Confidential amounts remain onchain in `PrivatePayroll`.
+- **Treasury enforcement:** the dashboard checks `/api/orgs/:orgId/treasury/approvals/check` before live fund/reclaim transactions when a workspace session and organization are selected; policy-required actions are blocked until approved in `/workspace`.
+- **Notification delivery:** in-app notifications are always stored; optional webhook and Resend email delivery are configured via environment variables, with delivery status tracked per notification.
+- **Compliance exports:** reports can be downloaded as CSV (public run/event metadata only) or JSON and deleted by authorized roles.
+- **Hardening:** security headers, rate limiting, body-size limits, expired session/nonce cleanup, and `/api/health`.
 - **Local Postgres:** `docker-compose.yml` provides a Postgres 16 service; configure `DATABASE_URL` for the API.
 
 ## Deployment architecture

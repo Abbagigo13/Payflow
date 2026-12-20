@@ -180,6 +180,17 @@ Before deploying to BNB testnet:
 - [ ] Confirm unauthorized wallets cannot decrypt.
 - [ ] Confirm events contain no plaintext amounts on BscScan.
 
+## Workspace backend security
+
+The roadmap workspace API adds offchain state in PostgreSQL:
+
+- Wallet sign-in uses a one-time nonce and EIP-191 signature verification; sessions are opaque random tokens stored hashed with expiry.
+- Role checks enforce `owner`, `admin`, `treasurer`, and `viewer` permissions per organization.
+- Compliance report summaries and treasury approval metadata reject sensitive key names (`amount`, `salary`, `compensation`, `wage`, `rate`, `plaintext`). Never store plaintext payroll amounts in Postgres.
+- Treasury policy checks gate dashboard funding/reclaim actions when a workspace session and organization are configured.
+- API hardening: CORS allowlist, security headers, request rate limiting, body size limit, expired auth cleanup, health endpoint, and optional webhook/email notification delivery with timeout.
+- Production still requires HTTPS termination, secret management for `DATABASE_URL`/`RESEND_API_KEY`/webhook secrets, database backups, monitoring, and external security review.
+
 ## Reporting
 
 This is a hackathon/testnet project. If you find a security or privacy issue, document reproduction steps and affected files/functions before proposing a fix. For contract changes, include regression tests in `test/PrivatePayroll.ts`.

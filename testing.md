@@ -123,7 +123,7 @@ Current tests (11 passing):
 - `src/lib/display.test.ts` — run/payment/activity mapping, token amount formatting, error message extraction.
 - `src/lib/wallet.test.ts` — curated wallet labels and expected chain check.
 
-Current result: 10 tests passing across 3 files.
+Current result: 16 tests passing across 4 files (including server validation helpers).
 
 ## Frontend browser tests
 
@@ -205,6 +205,8 @@ Use `deploy()` helper for tests that need a funded-ready token/payroll pair. It 
 ## Known test gaps
 
 - No automated live-wallet/testnet e2e test (demo mode is covered).
+- No Postgres-backed API integration tests yet (validation helpers are unit-tested; CI runs `db:migrate` against a Postgres service).
+- No browser e2e coverage for `/workspace` yet.
 - No test against the real BNB testnet confidential token interface.
 - No fuzz/invariant testing.
 - No gas profiling.

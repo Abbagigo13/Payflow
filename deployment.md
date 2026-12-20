@@ -6,12 +6,13 @@ Deployed on BNB Smart Chain testnet (chain ID 97):
 
 | Item | Value |
 | --- | --- |
-| Payroll contract | `0x0b0792a328c2253e4f23f98875ebb7deea859971` |
+| Payroll contract | `0xdfe4295e2d13a09fab84eb244df583a0af20a17f` |
 | Administrator | `0x2a9dda16f68c4e67a4a889b662be682c2e784454` |
 | Confidential token | `0xbD875FBC6048461f703691793049Da082CeF9e78` |
-| Payroll explorer | https://testnet.bscscan.com/address/0x0b0792a328c2253e4f23f98875ebb7deea859971 |
+| Deployment block | `149558115` |
+| Payroll explorer | https://testnet.bscscan.com/address/0xdfe4295e2d13a09fab84eb244df583a0af20a17f |
 
-The deployment block should be read from the contract creation transaction on BscScan and set as `VITE_PAYFLOW_DEPLOY_BLOCK` in `.env.local`. This runbook also covers redeployment and verification.
+Set `VITE_PAYFLOW_PAYROLL_ADDRESS=0xdfe4295e2d13a09fab84eb244df583a0af20a17f` and `VITE_PAYFLOW_DEPLOY_BLOCK=149558115` in `.env.local`. This runbook also covers redeployment and verification.
 
 For the shorter Phase 2 runbook, see [docs/phase-2-deployment.md](docs/phase-2-deployment.md).
 
@@ -239,6 +240,24 @@ Check:
 - Connected wallet is authorized in contract ACL (recipient or administrator).
 - `@fhevm/sdk` WASM assets loaded correctly.
 - Zama relayer is reachable.
+
+## Workspace backend deployment
+
+The `/workspace` API requires PostgreSQL. For production:
+
+- Provision a managed Postgres instance and set `DATABASE_URL` as a secret.
+- Run `npm run db:migrate` against the production database.
+- Set `CORS_ORIGIN` to the exact frontend origin(s), comma-separated.
+- Set `TRUST_PROXY=true` when running behind a reverse proxy/load balancer.
+- Terminate HTTPS at the proxy and set `NODE_ENV=production` for HSTS/security headers.
+- Set `VITE_API_URL` in the frontend build to the public API URL.
+- Configure notification delivery if needed:
+  - `NOTIFICATION_WEBHOOK_URL` and optional `NOTIFICATION_WEBHOOK_SECRET`
+  - `RESEND_API_KEY` and `NOTIFICATION_FROM_EMAIL`
+- Monitor `GET /api/health` and alert on non-200 responses.
+- Back up Postgres and define a report retention/deletion policy.
+
+The API includes request rate limiting, security headers, expired session/nonce cleanup, wallet signature auth, and sensitive-key rejection for compliance/approval metadata.
 
 ## Mainnet considerations (future)
 

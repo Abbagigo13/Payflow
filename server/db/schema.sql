@@ -24,10 +24,12 @@ CREATE TABLE IF NOT EXISTS organizations (
 CREATE TABLE IF NOT EXISTS organization_members (
   org_id bigint NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
   wallet_address text NOT NULL,
+  email text,
   role text NOT NULL CHECK (role IN ('owner', 'admin', 'treasurer', 'viewer')),
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (org_id, wallet_address)
 );
+ALTER TABLE organization_members ADD COLUMN IF NOT EXISTS email text;
 
 CREATE TABLE IF NOT EXISTS notification_preferences (
   org_id bigint NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
@@ -50,8 +52,14 @@ CREATE TABLE IF NOT EXISTS notifications (
   body text NOT NULL,
   metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
   read_at timestamptz,
+  delivery_status text NOT NULL DEFAULT 'in_app',
+  delivery_error text,
+  delivered_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS delivery_status text NOT NULL DEFAULT 'in_app';
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS delivery_error text;
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS delivered_at timestamptz;
 CREATE INDEX IF NOT EXISTS notifications_org_wallet_idx ON notifications (org_id, wallet_address, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS compliance_reports (

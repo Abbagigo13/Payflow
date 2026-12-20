@@ -24,6 +24,8 @@ import {
   createOrganization,
   createReport,
   createTreasuryApproval,
+  deleteReport,
+  exportReportCsv,
   getNotificationPreferences,
   getOrganization,
   getSession,
@@ -138,6 +140,7 @@ function WorkspacePage() {
   const [orgName, setOrgName] = useState('')
   const [orgSlug, setOrgSlug] = useState('')
   const [memberAddress, setMemberAddress] = useState('')
+  const [memberEmail, setMemberEmail] = useState('')
   const [memberRole, setMemberRole] = useState<OrgRole>('viewer')
   const [notifications, setNotifications] = useState<WorkspaceNotification[]>([])
   const [unread, setUnread] = useState(0)
@@ -165,8 +168,12 @@ function WorkspacePage() {
       setSelectedOrgId(null)
       return
     }
-    const nextId = preferOrgId ?? (selectedOrgId && list.some((org) => org.id === selectedOrgId) ? selectedOrgId : list[0].id)
+    const savedOrgId = Number.parseInt(window.localStorage.getItem('payflow_workspace_org') ?? '', 10)
+    const nextId = preferOrgId
+      ?? (selectedOrgId && list.some((org) => org.id === selectedOrgId) ? selectedOrgId : undefined)
+      ?? (list.some((org) => org.id === savedOrgId) ? savedOrgId : list[0].id)
     setSelectedOrgId(nextId)
+    window.localStorage.setItem('payflow_workspace_org', String(nextId))
   }
 
   useEffect(() => {
@@ -300,6 +307,7 @@ function WorkspacePage() {
       } catch {}
     }
     window.localStorage.removeItem(TOKEN_KEY)
+    window.localStorage.removeItem('payflow_workspace_org')
     await disconnectBrowserWallet()
     setToken(null)
     setSessionAddress(null)
@@ -337,8 +345,9 @@ function WorkspacePage() {
     resetFeedback()
     setActionBusy('add-member')
     try {
-      await addMember(token, selectedOrgId, memberAddress.trim(), memberRole)
+      await addMember(token, selectedOrgId, memberAddress.trim(), memberRole, memberEmail.trim() || undefined)
       setMemberAddress('')
+      setMemberEmail('')
       setActionSuccess('Member added to the workspace.')
       setRefreshKey((key) => key + 1)
     } catch (error) {
@@ -437,6 +446,43 @@ function WorkspacePage() {
       setPeriodStart('')
       setPeriodEnd('')
       setActionSuccess('Compliance report generated from public metadata.')
+      setRefreshKey((key) => key + 1)
+    } catch (error) {
+      setActionError(errorMessage(error))
+    } finally {
+      setActionBusy(null)
+    }
+  }
+
+  const downloadReportCsv = async (report: ComplianceReport) => {
+    if (!token || !selectedOrgId) return
+    resetFeedback()
+    setActionBusy(`export-${report.id}`)
+    try {
+      const blob = await exportReportCsv(token, selectedOrgId, report.id)
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = `compliance-report-${report.id}.csv`
+      document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
+      URL.revokeObjectURL(url)
+      setActionSuccess('Report CSV exported.')
+    } catch (error) {
+      setActionError(errorMessage(error))
+    } finally {
+      setActionBusy(null)
+    }
+  }
+
+  const deleteComplianceReport = async (report: ComplianceReport) => {
+    if (!token || !selectedOrgId) return
+    resetFeedback()
+    setActionBusy(`delete-report-${report.id}`)
+    try {
+      await deleteReport(token, selectedOrgId, report.id)
+      setActionSuccess('Report deleted.')
       setRefreshKey((key) => key + 1)
     } catch (error) {
       setActionError(errorMessage(error))
@@ -571,7 +617,7 @@ function WorkspacePage() {
             <section className="ws-org-bar">
               <div className="ws-org-select">
                 <label htmlFor="ws-org-select">Organization</label>
-                <select id="ws-org-select" value={selectedOrgId ?? ''} onChange={(event) => { setSelectedOrgId(Number(event.target.value)); resetFeedback() }}>
+                <select id="ws-org-select" value={selectedOrgId ?? ''} onChange={(event) => { const nextId = Number(event.target.value); setSelectedOrgId(nextId); window.localStorage.setItem('payflow_workspace_org', String(nextId)); resetFeedback() }}>
                   {orgs.length === 0 && <option value="">No organizations yet</option>}
                   {orgs.map((org) => <option key={org.id} value={org.id}>{org.name} ({org.role})</option>)}
                 </select>
@@ -614,7 +660,7 @@ function WorkspacePage() {
                             <tbody>
                               {(orgDetails?.members ?? []).map((member) => (
                                 <tr key={member.wallet_address}>
-                                  <td><span className="mono">{shortAddress(member.wallet_address)}</span></td>
+                                  <td><span className="mono">{shortAddress(member.wallet_address)}</span>{member.email && <small className="ws-member-email">{member.email}</small>}</td>
                                   <td>
                                     <select value={member.role} disabled={!canManage || actionBusy === `role-${member.wallet_address}`} onChange={(event) => { void changeRole(member, event.target.value as OrgRole) }}>
                                       {roleOptions.map((role) => <option key={role} value={role}>{role}</option>)}
@@ -631,6 +677,7 @@ function WorkspacePage() {
                       <form className="ws-form-card" onSubmit={(event) => { void addOrgMember(event) }}>
                         <h3>Add member</h3>
                         <div className="ws-field"><label htmlFor="ws-member-address">Wallet address</label><input id="ws-member-address" value={memberAddress} onChange={(event) => setMemberAddress(event.target.value)} placeholder="0x..." disabled={!canManage} required /></div>
+                        <div className="ws-field"><label htmlFor="ws-member-email">Email (optional, for notifications)</label><input id="ws-member-email" type="email" value={memberEmail} onChange={(event) => setMemberEmail(event.target.value)} placeholder="member@team.xyz" disabled={!canManage} /></div>
                         <div className="ws-field"><label htmlFor="ws-member-role">Role</label><select id="ws-member-role" value={memberRole} onChange={(event) => setMemberRole(event.target.value as OrgRole)} disabled={!canManage}>{roleOptions.map((role) => <option key={role} value={role}>{role}</option>)}</select></div>
                         <button className="lp-btn lp-btn-accent" type="submit" disabled={!canManage || actionBusy === 'add-member'}>{actionBusy === 'add-member' ? <LoaderCircle className="spin" size={15} /> : <UsersRound size={15} />} Add member</button>
                         {!canManage && <small>Only owners and admins can add members.</small>}
@@ -647,7 +694,7 @@ function WorkspacePage() {
                           {notifications.map((notification) => (
                             <article className={`ws-list-item ${notification.read_at ? '' : 'ws-list-unread'}`} key={notification.id}>
                               <span className="ws-list-icon"><Bell size={15} /></span>
-                              <div><b>{notification.title}</b><p>{notification.body}</p><small>{formatDateTime(notification.created_at)} · {notification.type}</small></div>
+                              <div>                                <b>{notification.title}</b><p>{notification.body}</p><small>{formatDateTime(notification.created_at)} · {notification.type} · delivery: {notification.delivery_status ?? 'in_app'}</small></div>
                               {!notification.read_at && <button className="lp-btn lp-btn-ghost lp-btn-small" onClick={() => { void markRead(notification) }}>Mark read</button>}
                             </article>
                           ))}
@@ -688,6 +735,10 @@ function WorkspacePage() {
                                 <p>{report.report_type} · {report.status} · {report.period_start || 'no start'} → {report.period_end || 'no end'}</p>
                                 <small>Created by <span className="mono">{shortAddress(report.created_by)}</span> · {formatDateTime(report.created_at)}</small>
                                 <details className="ws-details"><summary>Public summary</summary><pre>{JSON.stringify(report.summary, null, 2)}</pre></details>
+                                <div className="ws-list-actions ws-report-actions">
+                                  <button className="lp-btn lp-btn-secondary lp-btn-small" disabled={actionBusy === `export-${report.id}`} onClick={() => { void downloadReportCsv(report) }}>{actionBusy === `export-${report.id}` ? <LoaderCircle className="spin" size={14} /> : <ArrowRight size={14} />} Download CSV</button>
+                                  {(canManage || currentRole === 'treasurer') && <button className="lp-btn lp-btn-ghost lp-btn-small" disabled={actionBusy === `delete-report-${report.id}`} onClick={() => { void deleteComplianceReport(report) }}>Delete</button>}
+                                </div>
                               </div>
                             </article>
                           ))}

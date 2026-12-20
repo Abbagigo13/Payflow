@@ -3,6 +3,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import cors from 'cors'
 import { query, withTransaction } from './db.js'
 import {
+  cleanupExpiredAuth,
   createNonce,
   deleteSession,
   getBearerToken,
@@ -12,6 +13,8 @@ import {
   verifySignIn,
   type AuthedRequest,
 } from './auth.js'
+import { recordDelivery } from './notifications.js'
+import { rateLimit } from './rateLimit.js'
 import { hasSensitiveKeys, isNonEmptyString, parseId, slugify } from './validation.js'
 
 const app = express()
@@ -20,8 +23,20 @@ const allowedOrigins = process.env.CORS_ORIGIN
   ? process.env.CORS_ORIGIN.split(',').map((origin) => origin.trim()).filter(Boolean)
   : true
 
+if (process.env.TRUST_PROXY === 'true') app.set('trust proxy', 1)
+app.disable('x-powered-by')
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('X-Frame-Options', 'DENY')
+  res.setHeader('Referrer-Policy', 'no-referrer')
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+  if (process.env.NODE_ENV === 'production') res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+  next()
+})
 app.use(cors({ origin: allowedOrigins }))
 app.use(express.json({ limit: '250kb' }))
+app.use('/api', rateLimit({ windowMs: 60_000, max: 300, prefix: 'api' }))
+app.use('/api/auth', rateLimit({ windowMs: 15 * 60_000, max: 40, prefix: 'auth' }))
 
 type Role = 'owner' | 'admin' | 'treasurer' | 'viewer'
 const ROLES: Role[] = ['owner', 'admin', 'treasurer', 'viewer']
@@ -84,24 +99,27 @@ async function notifyOrg(orgId: number, type: string, title: string, body: strin
       const prefs = prefResult.rows[0]
       if (prefs && prefs[prefColumn] === false) continue
     }
-    await query(
-      'INSERT INTO notifications (org_id, wallet_address, type, title, body, metadata) VALUES ($1, $2, $3, $4, $5, $6)',
+    const inserted = await query<{ id: number }>(
+      'INSERT INTO notifications (org_id, wallet_address, type, title, body, metadata) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
       [orgId, member.wallet_address, type, title, body, JSON.stringify(metadata)],
     )
+    await recordDelivery({ orgId, notificationId: inserted.rows[0].id, wallet: member.wallet_address, type, title, body, metadata })
   }
 }
 
 async function notifyWallet(orgId: number, wallet: string, type: string, title: string, body: string, metadata: Record<string, unknown> = {}): Promise<void> {
   if (hasSensitiveKeys(metadata)) throw new Error('Notification metadata must not contain sensitive payroll values')
-  await query(
-    'INSERT INTO notifications (org_id, wallet_address, type, title, body, metadata) VALUES ($1, $2, $3, $4, $5, $6)',
-    [orgId, normalizeAddress(wallet), type, title, body, JSON.stringify(metadata)],
+  const normalized = normalizeAddress(wallet)
+  const inserted = await query<{ id: number }>(
+    'INSERT INTO notifications (org_id, wallet_address, type, title, body, metadata) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
+    [orgId, normalized, type, title, body, JSON.stringify(metadata)],
   )
+  await recordDelivery({ orgId, notificationId: inserted.rows[0].id, wallet: normalized, type, title, body, metadata })
 }
 
 app.get('/api/health', asyncHandler(async (_req, res) => {
   await query('SELECT 1')
-  res.json({ ok: true })
+  res.json({ ok: true, db: 'up', uptime: process.uptime(), timestamp: new Date().toISOString() })
 }))
 
 // Auth
@@ -203,7 +221,7 @@ app.get('/api/orgs/:orgId', requireAuth, asyncHandler(async (req, res) => {
   }
   const [orgResult, membersResult, policyResult] = await Promise.all([
     query('SELECT * FROM organizations WHERE id = $1', [orgId]),
-    query('SELECT wallet_address, role, created_at FROM organization_members WHERE org_id = $1 ORDER BY created_at ASC', [orgId]),
+    query('SELECT wallet_address, email, role, created_at FROM organization_members WHERE org_id = $1 ORDER BY created_at ASC', [orgId]),
     query('SELECT * FROM treasury_policies WHERE org_id = $1', [orgId]),
   ])
   if (!orgResult.rows[0]) {
@@ -230,7 +248,7 @@ app.get('/api/orgs/:orgId/members', requireAuth, asyncHandler(async (req, res) =
     return
   }
   const result = await query(
-    'SELECT wallet_address, role, created_at FROM organization_members WHERE org_id = $1 ORDER BY created_at ASC',
+    'SELECT wallet_address, email, role, created_at FROM organization_members WHERE org_id = $1 ORDER BY created_at ASC',
     [orgId],
   )
   res.json({ members: result.rows })
@@ -247,7 +265,7 @@ app.post('/api/orgs/:orgId/members', requireAuth, asyncHandler(async (req, res) 
     res.status(403).json({ error: 'Only organization owners and admins can manage members' })
     return
   }
-  const { walletAddress, role: memberRole } = req.body as { walletAddress?: string; role?: Role }
+  const { walletAddress, role: memberRole, email } = req.body as { walletAddress?: string; role?: Role; email?: string }
   if (!isNonEmptyString(walletAddress) || !isValidAddress(walletAddress)) {
     res.status(400).json({ error: 'A valid member wallet address is required' })
     return
@@ -256,13 +274,18 @@ app.post('/api/orgs/:orgId/members', requireAuth, asyncHandler(async (req, res) 
     res.status(400).json({ error: 'Role must be owner, admin, treasurer, or viewer' })
     return
   }
+  const normalizedEmail = typeof email === 'string' && email.trim() ? email.trim().toLowerCase() : null
+  if (normalizedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    res.status(400).json({ error: 'Email address is not valid' })
+    return
+  }
   const normalized = normalizeAddress(walletAddress)
   const result = await query(
-    `INSERT INTO organization_members (org_id, wallet_address, role)
-     VALUES ($1, $2, $3)
-     ON CONFLICT (org_id, wallet_address) DO UPDATE SET role = EXCLUDED.role
-     RETURNING wallet_address, role, created_at`,
-    [orgId, normalized, memberRole],
+    `INSERT INTO organization_members (org_id, wallet_address, email, role)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT (org_id, wallet_address) DO UPDATE SET role = EXCLUDED.role, email = COALESCE(EXCLUDED.email, organization_members.email)
+     RETURNING wallet_address, email, role, created_at`,
+    [orgId, normalized, normalizedEmail, memberRole],
   )
   await ensureDefaultPreferences(orgId, normalized)
   res.status(201).json({ member: result.rows[0] })
@@ -304,7 +327,7 @@ app.patch('/api/orgs/:orgId/members/:wallet', requireAuth, asyncHandler(async (r
     }
   }
   const result = await query(
-    'UPDATE organization_members SET role = $3 WHERE org_id = $1 AND wallet_address = $2 RETURNING wallet_address, role, created_at',
+    'UPDATE organization_members SET role = $3 WHERE org_id = $1 AND wallet_address = $2 RETURNING wallet_address, email, role, created_at',
     [orgId, target, nextRole],
   )
   res.json({ member: result.rows[0] })
@@ -532,6 +555,94 @@ app.post('/api/orgs/:orgId/reports', requireAuth, asyncHandler(async (req, res) 
   res.status(201).json({ report })
 }))
 
+function csvEscape(value: unknown): string {
+  const text = value === null || value === undefined
+    ? ''
+    : typeof value === 'string'
+      ? value
+      : typeof value === 'object'
+        ? JSON.stringify(value)
+        : String(value)
+  return `"${text.replace(/"/g, '""')}"`
+}
+
+app.get('/api/orgs/:orgId/reports/:reportId/export', requireAuth, asyncHandler(async (req, res) => {
+  const orgId = parseId(req.params.orgId)
+  const reportId = parseId(req.params.reportId)
+  if (!orgId || !reportId) {
+    res.status(400).json({ error: 'Invalid report id' })
+    return
+  }
+  const role = await ensureOrgMember(orgId, req.walletAddress!)
+  if (!role) {
+    res.status(403).json({ error: 'Not a member of this organization' })
+    return
+  }
+  const result = await query('SELECT * FROM compliance_reports WHERE id = $1 AND org_id = $2', [reportId, orgId])
+  const report = result.rows[0]
+  if (!report) {
+    res.status(404).json({ error: 'Report not found' })
+    return
+  }
+  if (req.query.format === 'json') {
+    res.json({ report })
+    return
+  }
+  const summary = (report.summary ?? {}) as Record<string, unknown>
+  const lines: string[] = []
+  lines.push('section,key,value')
+  const metadata: Record<string, unknown> = {
+    id: report.id,
+    title: report.title,
+    report_type: report.report_type,
+    status: report.status,
+    period_start: report.period_start,
+    period_end: report.period_end,
+    created_by: report.created_by,
+    created_at: report.created_at,
+  }
+  for (const [key, value] of Object.entries(metadata)) {
+    lines.push(['report', key, value].map(csvEscape).join(','))
+  }
+  const runs = Array.isArray(summary.runs) ? summary.runs as Array<Record<string, unknown>> : []
+  if (runs.length > 0) {
+    const keys = Object.keys(runs[0])
+    lines.push('')
+    lines.push(['run', ...keys].map(csvEscape).join(','))
+    for (const run of runs) lines.push(['run', ...keys.map((key) => run[key])].map(csvEscape).join(','))
+  }
+  const activity = Array.isArray(summary.activity) ? summary.activity as Array<Record<string, unknown>> : []
+  if (activity.length > 0) {
+    const keys = Object.keys(activity[0])
+    lines.push('')
+    lines.push(['activity', ...keys].map(csvEscape).join(','))
+    for (const item of activity) lines.push(['activity', ...keys.map((key) => item[key])].map(csvEscape).join(','))
+  }
+  res.setHeader('content-type', 'text/csv; charset=utf-8')
+  res.setHeader('content-disposition', `attachment; filename="compliance-report-${report.id}.csv"`)
+  res.send(lines.join('\n'))
+}))
+
+app.delete('/api/orgs/:orgId/reports/:reportId', requireAuth, asyncHandler(async (req, res) => {
+  const orgId = parseId(req.params.orgId)
+  const reportId = parseId(req.params.reportId)
+  if (!orgId || !reportId) {
+    res.status(400).json({ error: 'Invalid report id' })
+    return
+  }
+  const role = await ensureOrgMember(orgId, req.walletAddress!)
+  if (!role || (!canManage(role) && role !== 'treasurer')) {
+    res.status(403).json({ error: 'Only owners, admins, and treasurers can delete compliance reports' })
+    return
+  }
+  const result = await query('DELETE FROM compliance_reports WHERE id = $1 AND org_id = $2 RETURNING id', [reportId, orgId])
+  if (!result.rows[0]) {
+    res.status(404).json({ error: 'Report not found' })
+    return
+  }
+  res.json({ ok: true })
+}))
+
 app.get('/api/orgs/:orgId/reports/:reportId', requireAuth, asyncHandler(async (req, res) => {
   const orgId = parseId(req.params.orgId)
   const reportId = parseId(req.params.reportId)
@@ -609,6 +720,57 @@ app.put('/api/orgs/:orgId/treasury/policy', requireAuth, asyncHandler(async (req
     [orgId, requireFundingApproval, requireReclaimApproval, requiredApprovals, req.walletAddress],
   )
   res.json({ policy: result.rows[0] })
+}))
+
+app.get('/api/orgs/:orgId/treasury/approvals/check', requireAuth, asyncHandler(async (req, res) => {
+  const orgId = parseId(req.params.orgId)
+  if (!orgId) {
+    res.status(400).json({ error: 'Invalid organization id' })
+    return
+  }
+  const role = await ensureOrgMember(orgId, req.walletAddress!)
+  if (!role) {
+    res.status(403).json({ error: 'Not a member of this organization' })
+    return
+  }
+  const actionType = typeof req.query.actionType === 'string' ? req.query.actionType : ''
+  if (actionType !== 'fund_run' && actionType !== 'reclaim_unclaimed') {
+    res.status(400).json({ error: 'actionType must be fund_run or reclaim_unclaimed' })
+    return
+  }
+  const rawRunId = typeof req.query.runId === 'string' ? req.query.runId : ''
+  const runId = Number.parseInt(rawRunId, 10)
+  if (!Number.isInteger(runId) || runId < 0) {
+    res.status(400).json({ error: 'runId must be a non-negative integer' })
+    return
+  }
+  const policyResult = await query<{ require_funding_approval: boolean; require_reclaim_approval: boolean; required_approvals: number }>(
+    'SELECT require_funding_approval, require_reclaim_approval, required_approvals FROM treasury_policies WHERE org_id = $1',
+    [orgId],
+  )
+  const policy = policyResult.rows[0] ?? { require_funding_approval: false, require_reclaim_approval: false, required_approvals: 1 }
+  const required = actionType === 'fund_run' ? policy.require_funding_approval : policy.require_reclaim_approval
+  if (!required) {
+    res.json({ required: false, approved: true, status: 'not_required', approvalId: null, pendingApprovalId: null })
+    return
+  }
+  const [approvedResult, pendingResult] = await Promise.all([
+    query<{ id: number }>(
+      'SELECT id FROM treasury_approvals WHERE org_id = $1 AND action_type = $2 AND run_id = $3 AND status = $4 ORDER BY created_at DESC LIMIT 1',
+      [orgId, actionType, runId, 'approved'],
+    ),
+    query<{ id: number }>(
+      'SELECT id FROM treasury_approvals WHERE org_id = $1 AND action_type = $2 AND run_id = $3 AND status = $4 ORDER BY created_at DESC LIMIT 1',
+      [orgId, actionType, runId, 'pending'],
+    ),
+  ])
+  res.json({
+    required: true,
+    approved: Boolean(approvedResult.rows[0]),
+    status: approvedResult.rows[0] ? 'approved' : pendingResult.rows[0] ? 'pending' : 'missing',
+    approvalId: approvedResult.rows[0]?.id ?? null,
+    pendingApprovalId: pendingResult.rows[0]?.id ?? null,
+  })
 }))
 
 app.get('/api/orgs/:orgId/treasury/approvals', requireAuth, asyncHandler(async (req, res) => {
@@ -758,4 +920,9 @@ app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
 
 app.listen(port, () => {
   console.log(`PayFlow workspace API listening on http://localhost:${port}`)
+  void cleanupExpiredAuth().catch((error) => console.error('Auth cleanup failed', error))
+  const cleanupTimer = setInterval(() => {
+    void cleanupExpiredAuth().catch((error) => console.error('Auth cleanup failed', error))
+  }, 60 * 60 * 1000)
+  cleanupTimer.unref()
 })

@@ -82,6 +82,11 @@ export async function deleteSession(token: string): Promise<void> {
   await query('DELETE FROM sessions WHERE token_hash = $1', [hashToken(token)])
 }
 
+export async function cleanupExpiredAuth(): Promise<void> {
+  await query('DELETE FROM sessions WHERE expires_at < now()')
+  await query('DELETE FROM auth_nonces WHERE expires_at < now()')
+}
+
 export async function requireAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const token = getBearerToken(req)

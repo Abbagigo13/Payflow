@@ -34,6 +34,7 @@ import DocsPage from './DocsPage'
 import LandingPage from './LandingPage'
 import WalletConnectModal from './WalletConnectModal'
 import WorkspacePage from './WorkspacePage'
+import { checkTreasuryApproval } from './lib/backend'
 import { errorMessage, formatClaimDeadline, formatTokenAmount, isClaimWindowClosed, isClaimWindowClosedError, mapOnChainActivity, mapOnChainPayment, mapOnChainRun, type ActivityItem, type PayrollRun, type Payment, type RunStatus } from './lib/display'
 import { explorerAddressUrl, explorerTransactionUrl, shortAddress } from './lib/chain'
 import {
@@ -325,6 +326,7 @@ function AppShell() {
       }
     }
     if (realMode && run?.chainRunId !== undefined && walletClient && publicClient && contractAddress && account) {
+      if (!(await requireTreasuryApproval('fund_run', run.chainRunId))) return
       setBusyAction(`fund-${id}`)
       setFundingStep('Checking balance')
       try {
@@ -449,6 +451,24 @@ function AppShell() {
       }
     }
     return true
+  }
+
+  const requireTreasuryApproval = async (actionType: 'fund_run' | 'reclaim_unclaimed', runId: number): Promise<boolean> => {
+    const token = window.localStorage.getItem('payflow_workspace_token')
+    const orgId = Number.parseInt(window.localStorage.getItem('payflow_workspace_org') ?? '', 10)
+    if (!token || !Number.isInteger(orgId) || orgId <= 0) return true
+    try {
+      const check = await checkTreasuryApproval(token, orgId, actionType, runId)
+      if (!check.required || check.approved) return true
+      const actionLabel = actionType === 'fund_run' ? 'funding' : 'reclaim'
+      showToast(check.status === 'pending'
+        ? `Treasury approval is pending for this ${actionLabel} action. Approve it in Workspace.`
+        : `Treasury approval is required. Request and approve this ${actionLabel} action in Workspace first.`, 'error')
+      return false
+    } catch (error) {
+      showToast(`Could not verify treasury approval policy: ${errorMessage(error)}`, 'error')
+      return false
+    }
   }
 
   const createRun = async () => {
@@ -582,6 +602,7 @@ function AppShell() {
     if (!ensureLiveReady('reclaim unclaimed funds')) return
     const run = runs.find((item) => item.id === runId)
     if (realMode && run?.chainRunId !== undefined && walletClient && publicClient && contractAddress && account) {
+      if (!(await requireTreasuryApproval('reclaim_unclaimed', run.chainRunId))) return
       setBusyAction(`reclaim-${runId}`)
       try {
         const hash = await reclaimUnclaimedOnChain({

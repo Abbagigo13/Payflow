@@ -218,13 +218,14 @@ Deployed on BNB Smart Chain testnet (chain ID 97):
 
 | Item | Value |
 | --- | --- |
-| Payroll contract | `0x0b0792a328c2253e4f23f98875ebb7deea859971` |
+| Payroll contract | `0xdfe4295e2d13a09fab84eb244df583a0af20a17f` |
 | Administrator | `0x2a9dda16f68c4e67a4a889b662be682c2e784454` |
 | Confidential token | `0xbD875FBC6048461f703691793049Da082CeF9e78` |
-| Payroll explorer | https://testnet.bscscan.com/address/0x0b0792a328c2253e4f23f98875ebb7deea859971 |
+| Deployment block | `149558115` |
+| Payroll explorer | https://testnet.bscscan.com/address/0xdfe4295e2d13a09fab84eb244df583a0af20a17f |
 | Token explorer | https://testnet.bscscan.com/address/0xbD875FBC6048461f703691793049Da082CeF9e78 |
 
-Set `VITE_PAYFLOW_PAYROLL_ADDRESS=0x0b0792a328c2253e4f23f98875ebb7deea859971` and `VITE_PAYFLOW_DEPLOY_BLOCK` to the deployment block from BscScan in `.env.local`.
+Set `VITE_PAYFLOW_PAYROLL_ADDRESS=0xdfe4295e2d13a09fab84eb244df583a0af20a17f` and `VITE_PAYFLOW_DEPLOY_BLOCK=149558115` in `.env.local`.
 
 ## Privacy and security model
 

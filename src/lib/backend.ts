@@ -11,6 +11,7 @@ export type Organization = {
 
 export type OrgMember = {
   wallet_address: string
+  email?: string | null
   role: OrgRole
   created_at: string
 }
@@ -35,6 +36,9 @@ export type WorkspaceNotification = {
   body: string
   metadata: Record<string, unknown>
   read_at: string | null
+  delivery_status?: 'in_app' | 'delivered' | 'failed'
+  delivery_error?: string | null
+  delivered_at?: string | null
   created_at: string
 }
 
@@ -124,8 +128,8 @@ export async function listMembers(token: string, orgId: number): Promise<OrgMemb
   return data.members
 }
 
-export async function addMember(token: string, orgId: number, walletAddress: string, role: OrgRole): Promise<OrgMember> {
-  const data = await apiRequest<{ member: OrgMember }>(`/orgs/${orgId}/members`, { method: 'POST', token, body: { walletAddress, role } })
+export async function addMember(token: string, orgId: number, walletAddress: string, role: OrgRole, email?: string): Promise<OrgMember> {
+  const data = await apiRequest<{ member: OrgMember }>(`/orgs/${orgId}/members`, { method: 'POST', token, body: { walletAddress, role, email: email?.trim() || undefined } })
   return data.member
 }
 
@@ -183,6 +187,33 @@ export async function createReport(token: string, orgId: number, input: {
 }): Promise<ComplianceReport> {
   const data = await apiRequest<{ report: ComplianceReport }>(`/orgs/${orgId}/reports`, { method: 'POST', token, body: input })
   return data.report
+}
+
+export async function deleteReport(token: string, orgId: number, reportId: number): Promise<void> {
+  await apiRequest(`/orgs/${orgId}/reports/${reportId}`, { method: 'DELETE', token })
+}
+
+export async function exportReportCsv(token: string, orgId: number, reportId: number): Promise<Blob> {
+  const response = await fetch(`${API_BASE}/orgs/${orgId}/reports/${reportId}/export?format=csv`, {
+    headers: { authorization: `Bearer ${token}` },
+  })
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({})) as { error?: string }
+    throw new Error(payload.error || `Export failed with status ${response.status}`)
+  }
+  return response.blob()
+}
+
+export type TreasuryApprovalCheck = {
+  required: boolean
+  approved: boolean
+  status: 'not_required' | 'approved' | 'pending' | 'missing'
+  approvalId: number | null
+  pendingApprovalId: number | null
+}
+
+export async function checkTreasuryApproval(token: string, orgId: number, actionType: 'fund_run' | 'reclaim_unclaimed', runId: number): Promise<TreasuryApprovalCheck> {
+  return apiRequest(`/orgs/${orgId}/treasury/approvals/check?actionType=${encodeURIComponent(actionType)}&runId=${runId}`, { token })
 }
 
 export async function getTreasuryPolicy(token: string, orgId: number): Promise<TreasuryPolicy> {
