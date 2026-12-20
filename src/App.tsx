@@ -154,7 +154,9 @@ function AppShell() {
   const [busyAction, setBusyAction] = useState<string | null>(null)
   const [fundingStep, setFundingStep] = useState<string | null>(null)
   const [chainLoading, setChainLoading] = useState(false)
+  const [liveDataLoaded, setLiveDataLoaded] = useState(false)
   const [chainError, setChainError] = useState<string | null>(null)
+  const [activityUnavailable, setActivityUnavailable] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
   const [walletModalOpen, setWalletModalOpen] = useState(false)
   const [walletConnectingId, setWalletConnectingId] = useState<WalletId | null>(null)
@@ -281,17 +283,36 @@ function AppShell() {
     if (!realMode || !contractAddress || !publicClient || !account) return
     let cancelled = false
     setChainError(null)
+    setActivityUnavailable(false)
     setChainLoading(true)
+    setLiveDataLoaded(false)
+    setRuns([])
+    setActivities([])
+    setPayments([])
     const load = async () => {
       try {
         if (role === 'admin') {
-          const [chainRuns, chainActivity] = await Promise.all([
+          const [runsResult, activityResult] = await Promise.allSettled([
             readOnChainRuns(publicClient, contractAddress),
             readOnChainActivity(publicClient, contractAddress),
           ])
           if (cancelled) return
-          setRuns(chainRuns.map(mapOnChainRun))
-          setActivities(chainActivity.map(mapOnChainActivity))
+          if (runsResult.status === 'rejected') {
+            const message = errorMessage(runsResult.reason)
+            setRuns([])
+            setActivities([])
+            setChainError(message)
+            showToast(`Could not load on-chain runs: ${message}`, 'error')
+            return
+          }
+          setRuns(runsResult.value.map(mapOnChainRun))
+          if (activityResult.status === 'fulfilled') {
+            setActivities(activityResult.value.map(mapOnChainActivity))
+            setActivityUnavailable(false)
+          } else {
+            setActivities([])
+            setActivityUnavailable(true)
+          }
         } else {
           const chainPayments = await readOnChainRecipientPayments(publicClient, contractAddress, account)
           if (cancelled) return
@@ -301,10 +322,19 @@ function AppShell() {
         if (!cancelled) {
           const message = errorMessage(error)
           setChainError(message)
+          if (role === 'admin') {
+            setRuns([])
+            setActivities([])
+          } else {
+            setPayments([])
+          }
           showToast(`Could not load on-chain data: ${message}`, 'error')
         }
       } finally {
-        if (!cancelled) setChainLoading(false)
+        if (!cancelled) {
+          setChainLoading(false)
+          setLiveDataLoaded(true)
+        }
       }
     }
     void load()
@@ -639,7 +669,7 @@ function AppShell() {
 
     <div className="app-main">
       <header className="app-topbar"><div className="app-topbar-left"><button className="mobile-nav-trigger" onClick={() => setMobileNav(true)} aria-label="Open navigation"><Menu size={21} /></button><span className="mobile-brand"><BrandMark /></span><div className="breadcrumbs"><span>Northstar Labs</span><ArrowRight size={13} /><b>{role === 'admin' ? 'Overview' : 'My payments'}</b></div></div><div className="app-topbar-actions"><button className="testnet-pill" onClick={() => { if (connected && walletMode === 'wallet' && !chainOk) { switchToPayflowChain().then(() => { setChainOk(true); showToast('Network switched to BNB testnet') }).catch(() => showToast('Could not switch network')) } }}><span className="live-dot" /> {connected && walletMode === 'wallet' && !chainOk ? 'Switch to BNB testnet' : 'BNB testnet'}</button><button className="role-toggle" onClick={() => setRole(role === 'admin' ? 'recipient' : 'admin')}><span className="role-toggle-dot" /> View as {role === 'admin' ? 'recipient' : 'admin'} <ChevronDown size={14} /></button>{connected ? <div className="wallet-menu-wrap"><button className="connected-wallet" onClick={() => setAccountMenuOpen((open) => !open)}><span className="wallet-avatar">U</span><span className="mono">{walletAddress ? shortAddress(walletAddress) : '0x71...A91C'}</span><ChevronDown size={14} /></button>{accountMenuOpen && <><button className="wallet-menu-backdrop" onClick={() => setAccountMenuOpen(false)} aria-label="Close wallet menu" /><div className="wallet-menu"><div className="wallet-menu-head"><span className="wallet-avatar">U</span><span><b>{walletMode === 'demo' ? 'Demo wallet' : 'Connected wallet'}</b><small className="mono">{walletAddress ? shortAddress(walletAddress) : 'Demo mode'}</small></span></div><div className="wallet-menu-status"><span className="live-dot" />{walletMode === 'demo' ? 'Demo mode' : chainOk ? 'BNB testnet' : 'Wrong network'}</div><button className="wallet-menu-disconnect" onClick={() => { void disconnectWallet() }}><LogOut size={15} /> Disconnect</button></div></>}</div> : <Button size="sm" variant="secondary" onClick={() => { void connectWallet() }} icon={<WalletCards size={15} />}>Connect wallet</Button>}</div></header>
-      <main className="app-content">{chainError && <div className="connect-banner load-error-banner"><div className="connect-banner-icon"><CircleAlert size={22} /></div><div><b>Could not load on-chain data</b><p>{chainError}</p></div><Button size="sm" variant="secondary" onClick={() => { setChainError(null); setRefreshKey((key) => key + 1) }} icon={<RefreshCw size={15} />}>Retry</Button></div>}{role === 'admin' ? <AdminDashboard runs={runs} activities={activities} connected={connected} loading={chainLoading} realMode={realMode} busyAction={busyAction} onConnect={() => { void connectWallet() }} onSelectRun={setActiveRun} onFundRun={fundRun} onNewRun={createRun} /> : <RecipientDashboard payments={payments} connected={connected} loading={chainLoading} realMode={realMode} walletAddress={walletAddress} busyAction={busyAction} onConnect={() => { void connectWallet() }} onClaim={claimPayment} onReveal={revealPayment} />}</main>
+      <main className="app-content">{chainError && <div className="connect-banner load-error-banner"><div className="connect-banner-icon"><CircleAlert size={22} /></div><div><b>Could not load on-chain data</b><p>{chainError}</p></div><Button size="sm" variant="secondary" onClick={() => { setChainError(null); setRefreshKey((key) => key + 1) }} icon={<RefreshCw size={15} />}>Retry</Button></div>}{role === 'admin' ? <AdminDashboard runs={runs} activities={activities} connected={connected} loading={chainLoading || (realMode && !liveDataLoaded)} realMode={realMode} activityUnavailable={activityUnavailable} busyAction={busyAction} onConnect={() => { void connectWallet() }} onSelectRun={setActiveRun} onFundRun={fundRun} onNewRun={createRun} /> : <RecipientDashboard payments={payments} connected={connected} loading={chainLoading || (realMode && !liveDataLoaded)} realMode={realMode} walletAddress={walletAddress} busyAction={busyAction} onConnect={() => { void connectWallet() }} onClaim={claimPayment} onReveal={revealPayment} />}</main>
       <nav className="mobile-bottom-nav"><a className={role === 'admin' ? 'bottom-active' : ''} href="#overview" onClick={() => setRole('admin')}><LayoutDashboard size={18} /><span>Overview</span></a><a href="#runs" onClick={() => setRole('admin')}><ReceiptText size={18} /><span>Runs</span></a><a className={role === 'recipient' ? 'bottom-active' : ''} href="#recipient" onClick={() => setRole('recipient')}><UsersRound size={18} /><span>Payments</span></a><a href="#docs"><BookOpen size={18} /><span>More</span></a></nav>
     </div>
     {activeRun && <RunDetail run={activeRun} connected={connected} realMode={realMode} busyAction={busyAction} funding={busyAction === `fund-${activeRun.id}`} fundingStep={fundingStep} runActivity={activeRun.chainRunId !== undefined ? activities.filter((item) => item.runId === activeRun.chainRunId) : []} onClose={() => setActiveRun(null)} onFund={() => { void fundRun(activeRun.id) }} onRevealRecipient={(recipient) => revealRecipientAmount(activeRun, recipient)} onAddPayment={(recipient, amount) => addPayment(activeRun.id, recipient, amount)} onApprove={() => { void approveRun(activeRun.id) }} onCancel={() => { void cancelRun(activeRun.id) }} onReclaim={() => { void reclaimRun(activeRun.id) }} />}
@@ -648,14 +678,14 @@ function AppShell() {
   </div>
 }
 
-function AdminDashboard({ runs, activities, connected, loading, realMode, busyAction, onConnect, onSelectRun, onFundRun, onNewRun }: { runs: PayrollRun[]; activities: ActivityItem[]; connected: boolean; loading: boolean; realMode: boolean; busyAction: string | null; onConnect: () => void; onSelectRun: (run: PayrollRun) => void; onFundRun: (id: string) => void; onNewRun: () => void | Promise<void> }) {
+function AdminDashboard({ runs, activities, connected, loading, realMode, activityUnavailable, busyAction, onConnect, onSelectRun, onFundRun, onNewRun }: { runs: PayrollRun[]; activities: ActivityItem[]; connected: boolean; loading: boolean; realMode: boolean; activityUnavailable: boolean; busyAction: string | null; onConnect: () => void; onSelectRun: (run: PayrollRun) => void; onFundRun: (id: string) => void; onNewRun: () => void | Promise<void> }) {
   const active = runs.filter((run) => run.status === 'Funded' || run.status === 'Approved').length
   const pending = runs.reduce((total, run) => total + (run.recipients - run.claimed), 0)
   return <>
     <section className="page-intro"><div><span className="eyebrow"><span className="eyebrow-line" /> Administrator workspace</span><h1>Good afternoon, Umar</h1><p>Manage private payroll runs for Northstar Labs.</p></div><div className="page-actions"><Button variant="secondary" size="sm" icon={<ArrowUpRight size={15} />}>View docs</Button><Button size="sm" disabled={busyAction === 'create-run'} icon={busyAction === 'create-run' ? <LoaderCircle className="spin" size={15} /> : <ArrowRight size={15} />} onClick={connected ? () => { void onNewRun() } : onConnect}>{connected ? (busyAction === 'create-run' ? 'Creating…' : 'New payroll run') : 'Connect wallet'}</Button></div></section>
     {!connected && <div className="connect-banner"><div className="connect-banner-icon"><WalletCards size={22} /></div><div><b>Connect your wallet to manage payroll</b><p>{realMode ? 'Connected to the configured PrivatePayroll contract on BNB testnet.' : 'Demo mode keeps the workflow local until a wallet and contract are connected.'}</p></div><Button size="sm" onClick={onConnect} icon={<ArrowRight size={15} />}>Connect wallet</Button></div>}
     <div className="metric-grid"><MetricCard icon={<ReceiptText size={18} />} label="Active payroll runs" value={String(active)} detail="2 ready for action" tone="indigo" /><MetricCard icon={<UsersRound size={18} />} label="Total recipients" value="32" detail="Across 4 runs" tone="privacy" /><MetricCard icon={<Clock3 size={18} />} label="Pending claims" value={String(pending)} detail="Awaiting recipient action" tone="warning" /><MetricCard icon={<BarChart3 size={18} />} label="Private settlements" value="100%" detail="Amounts protected by default" tone="success" /></div>
-    <section id="runs" className="dashboard-grid"><div className="panel runs-panel"><div className="panel-header"><div><h2>Payroll runs</h2><p>Public status, private amounts.</p></div><button className="panel-menu" aria-label="More payroll run options"><MoreHorizontal size={18} /></button></div><div className="run-table"><div className="run-table-head"><span>Run</span><span>Status</span><span>Recipients</span><span>Created</span><span /></div>{loading && <div className="skeleton-list">{[0, 1, 2].map((index) => <div className="skeleton-row" key={index}><span className="skeleton-block" style={{ width: 32, height: 32, borderRadius: 9 }} /><span className="skeleton-block" style={{ flex: 1, maxWidth: 220 }} /><span className="skeleton-block" style={{ width: 70 }} /></div>)}</div>}{!loading && runs.length === 0 && <div className="empty-state">No payroll runs found on-chain yet.</div>}{runs.map((run) => <button className="run-row" key={run.id} onClick={() => onSelectRun(run)}><span className="run-name"><span className="run-icon"><ReceiptText size={16} /></span><span><b>{run.name}</b><small className="mono">{run.id}</small></span></span><StatusBadge status={run.status} /><span className="recipient-count"><b>{run.claimed}/{run.recipients}</b><small>claimed</small></span><span className="run-date">{run.created}</span><ArrowRight className="row-arrow" size={16} /></button>)}</div><div className="panel-footer"><a href="#runs">View all payroll runs <ArrowRight size={14} /></a><span><ShieldCheck size={14} /> Amounts stay encrypted</span></div></div><ActivityPanel activities={activities} loading={loading} /></section>
+    <section id="runs" className="dashboard-grid"><div className="panel runs-panel"><div className="panel-header"><div><h2>Payroll runs</h2><p>Public status, private amounts.</p></div><button className="panel-menu" aria-label="More payroll run options"><MoreHorizontal size={18} /></button></div><div className="run-table"><div className="run-table-head"><span>Run</span><span>Status</span><span>Recipients</span><span>Created</span><span /></div>{loading && <div className="skeleton-list">{[0, 1, 2].map((index) => <div className="skeleton-row" key={index}><span className="skeleton-block" style={{ width: 32, height: 32, borderRadius: 9 }} /><span className="skeleton-block" style={{ flex: 1, maxWidth: 220 }} /><span className="skeleton-block" style={{ width: 70 }} /></div>)}</div>}{!loading && runs.length === 0 && <div className="empty-state">No payroll runs found on-chain yet.</div>}{runs.map((run) => <button className="run-row" key={run.id} onClick={() => onSelectRun(run)}><span className="run-name"><span className="run-icon"><ReceiptText size={16} /></span><span><b>{run.name}</b><small className="mono">{run.id}</small></span></span><StatusBadge status={run.status} /><span className="recipient-count"><b>{run.claimed}/{run.recipients}</b><small>claimed</small></span><span className="run-date">{run.created}</span><ArrowRight className="row-arrow" size={16} /></button>)}</div><div className="panel-footer"><a href="#runs">View all payroll runs <ArrowRight size={14} /></a><span><ShieldCheck size={14} /> Amounts stay encrypted</span></div></div><ActivityPanel activities={activities} loading={loading} unavailable={activityUnavailable} /></section>
   </>
 }
 
@@ -663,8 +693,8 @@ function MetricCard({ icon, label, value, detail, tone }: { icon: ReactNode; lab
   return <article className="metric-card"><IconBox tone={tone}>{icon}</IconBox><span className="metric-label">{label}</span><strong>{value}</strong><small>{detail}</small></article>
 }
 
-function ActivityPanel({ activities, loading = false }: { activities: ActivityItem[]; loading?: boolean }) {
-  return <aside className="panel activity-panel"><div className="panel-header"><div><h2>Recent activity</h2><p>Public events only.</p></div><Activity size={18} className="muted" /></div><div className="activity-list">{loading && [0, 1, 2].map((index) => <div className="skeleton-row" key={index}><span className="skeleton-block" style={{ width: 31, height: 31, borderRadius: 9 }} /><span className="skeleton-block" style={{ flex: 1, maxWidth: 150 }} /></div>)}{!loading && activities.length === 0 && <div className="empty-state">No public activity yet.</div>}{!loading && activities.map((item, index) => <div className={`activity-item ${item.txHash ? 'activity-link' : ''}`} onClick={() => { if (item.txHash) window.open(explorerTransactionUrl(item.txHash), '_blank', 'noreferrer') }} key={`${item.title}-${index}`}><IconBox tone={item.icon === 'claimed' ? 'success' : item.icon === 'funded' ? 'privacy' : 'indigo'}>{item.icon === 'claimed' ? <CheckCircle2 size={16} /> : item.icon === 'funded' ? <Banknote size={16} /> : <ReceiptText size={16} />}</IconBox><span><b>{item.title}</b><small>{item.detail}</small><em>{item.time}</em></span></div>)}</div><div className="activity-footer"><span className="public-dot" /> Only public metadata is shown here.</div></aside>
+function ActivityPanel({ activities, loading = false, unavailable = false }: { activities: ActivityItem[]; loading?: boolean; unavailable?: boolean }) {
+  return <aside className="panel activity-panel"><div className="panel-header"><div><h2>Recent activity</h2><p>Public events only.</p></div><Activity size={18} className="muted" /></div><div className="activity-list">{loading && [0, 1, 2].map((index) => <div className="skeleton-row" key={index}><span className="skeleton-block" style={{ width: 31, height: 31, borderRadius: 9 }} /><span className="skeleton-block" style={{ flex: 1, maxWidth: 150 }} /></div>)}{!loading && unavailable && <div className="activity-unavailable"><CircleAlert size={14} /> Activity unavailable — public events could not be loaded.</div>}{!loading && !unavailable && activities.length === 0 && <div className="empty-state">No public activity yet.</div>}{!loading && !unavailable && activities.map((item, index) => <div className={`activity-item ${item.txHash ? 'activity-link' : ''}`} onClick={() => { if (item.txHash) window.open(explorerTransactionUrl(item.txHash), '_blank', 'noreferrer') }} key={`${item.title}-${index}`}><IconBox tone={item.icon === 'claimed' ? 'success' : item.icon === 'funded' ? 'privacy' : 'indigo'}>{item.icon === 'claimed' ? <CheckCircle2 size={16} /> : item.icon === 'funded' ? <Banknote size={16} /> : <ReceiptText size={16} />}</IconBox><span><b>{item.title}</b><small>{item.detail}</small><em>{item.time}</em></span></div>)}</div><div className="activity-footer"><span className="public-dot" /> Only public metadata is shown here.</div></aside>
 }
 
 function RecipientDashboard({ payments, connected, loading, realMode, walletAddress, busyAction, onConnect, onClaim, onReveal }: { payments: Payment[]; connected: boolean; loading: boolean; realMode: boolean; walletAddress: string | null; busyAction: string | null; onConnect: () => void; onClaim: (id: string) => void | Promise<void>; onReveal: (payment: Payment) => Promise<string> }) {

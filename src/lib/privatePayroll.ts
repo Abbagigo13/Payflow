@@ -241,34 +241,100 @@ function activityTime(timestamp: number | undefined, blockNumber: bigint): strin
   return new Date(timestamp * 1000).toLocaleDateString('en-US', { month: 'short', day: '2-digit' })
 }
 
-export async function readOnChainActivity(publicClient: PublicClient, contractAddress: Address): Promise<OnChainActivity[]> {
-  const logs = await publicClient.getContractEvents({
-    address: contractAddress,
-    abi: privatePayrollAbi,
-    fromBlock: deployBlock(),
-    toBlock: 'latest',
+const ACTIVITY_WINDOW_BLOCKS = 2000n
+const ACTIVITY_MAX_WINDOWS = 40
+const ACTIVITY_MAX_EVENTS = 25
+const RPC_CONCURRENCY = 4
+const RPC_RETRIES = 3
+const RPC_RETRY_DELAY_MS = 300
+
+type ActivityLog = {
+  eventName: string
+  args: Record<string, unknown>
+  blockNumber: bigint
+  logIndex: number
+  transactionHash: Hash
+}
+
+async function withRetry<T>(fn: () => Promise<T>, retries = RPC_RETRIES): Promise<T> {
+  let lastError: unknown
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await fn()
+    } catch (error) {
+      lastError = error
+      if (attempt < retries) {
+        await new Promise<void>((resolve) => setTimeout(resolve, RPC_RETRY_DELAY_MS * (attempt + 1)))
+      }
+    }
+  }
+  throw lastError
+}
+
+async function mapWithConcurrency<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length)
+  let index = 0
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (true) {
+      const current = index++
+      if (current >= items.length) return
+      results[current] = await fn(items[current])
+    }
   })
-  const recent = [...logs]
+  await Promise.all(workers)
+  return results
+}
+
+export async function readOnChainActivity(publicClient: PublicClient, contractAddress: Address): Promise<OnChainActivity[]> {
+  const latest = await withRetry(() => publicClient.getBlockNumber())
+  const deploy = deployBlock()
+  if (latest < deploy) return []
+
+  const windows: Array<{ fromBlock: bigint; toBlock: bigint }> = []
+  let cursor = latest
+  while (windows.length < ACTIVITY_MAX_WINDOWS && cursor >= deploy) {
+    const candidateFrom = cursor >= ACTIVITY_WINDOW_BLOCKS - 1n ? cursor - (ACTIVITY_WINDOW_BLOCKS - 1n) : 0n
+    const fromBlock = candidateFrom > deploy ? candidateFrom : deploy
+    windows.push({ fromBlock, toBlock: cursor })
+    if (fromBlock <= deploy) break
+    cursor = fromBlock - 1n
+  }
+
+  const collected: ActivityLog[] = []
+  for (let index = 0; index < windows.length; index += RPC_CONCURRENCY) {
+    const batch = windows.slice(index, index + RPC_CONCURRENCY)
+    const batchLogs = await Promise.all(batch.map((range) => withRetry(async () => {
+      const logs = await publicClient.getContractEvents({
+        address: contractAddress,
+        abi: privatePayrollAbi,
+        fromBlock: range.fromBlock,
+        toBlock: range.toBlock,
+      })
+      return logs as unknown as ActivityLog[]
+    })))
+    for (const logs of batchLogs) collected.push(...logs)
+    if (collected.length >= ACTIVITY_MAX_EVENTS) break
+  }
+
+  const recent = [...collected]
     .sort((a, b) => Number(b.blockNumber - a.blockNumber) || b.logIndex - a.logIndex)
-    .slice(0, 25)
+    .slice(0, ACTIVITY_MAX_EVENTS)
 
   const blockNumbers = [...new Set(recent.map((log) => log.blockNumber))]
   const timestamps = new Map<bigint, number>()
-  await Promise.all(blockNumbers.map(async (blockNumber) => {
+  const blocks = await mapWithConcurrency(blockNumbers, RPC_CONCURRENCY, async (blockNumber) => {
     try {
-      const block = await publicClient.getBlock({ blockNumber })
-      timestamps.set(blockNumber, Number(block.timestamp))
-    } catch {}
-  }))
-
-  return recent.map((log) => {
-    const raw = log as unknown as {
-      eventName: string
-      args: Record<string, unknown>
-      blockNumber: bigint
-      logIndex: number
-      transactionHash: Hash
+      const block = await withRetry(() => publicClient.getBlock({ blockNumber }))
+      return { blockNumber, timestamp: Number(block.timestamp) }
+    } catch {
+      return { blockNumber, timestamp: undefined }
     }
+  })
+  for (const block of blocks) {
+    if (block.timestamp !== undefined) timestamps.set(block.blockNumber, block.timestamp)
+  }
+
+  return recent.map((raw) => {
     const runId = Number(raw.args.runId ?? 0)
     const recipient = raw.args.recipient as Address | undefined
     let title = 'Payroll activity'
