@@ -35,7 +35,7 @@ import LandingPage from './LandingPage'
 import WalletConnectModal from './WalletConnectModal'
 import WorkspacePage from './WorkspacePage'
 import { checkTreasuryApproval } from './lib/backend'
-import { errorMessage, formatClaimDeadline, formatTokenAmount, isClaimWindowClosed, isClaimWindowClosedError, mapOnChainActivity, mapOnChainPayment, mapOnChainRun, type ActivityItem, type PayrollRun, type Payment, type RunStatus } from './lib/display'
+import { administratorMismatchMessage, errorMessage, formatClaimDeadline, formatTokenAmount, isClaimWindowClosed, isClaimWindowClosedError, isContractAdministrator, mapContractError, mapOnChainActivity, mapOnChainPayment, mapOnChainRun, type ActivityItem, type PayrollRun, type Payment, type RunStatus } from './lib/display'
 import { explorerAddressUrl, explorerTransactionUrl, shortAddress } from './lib/chain'
 import {
   addPaymentOnChain,
@@ -50,6 +50,7 @@ import {
   readOnChainRecipientPayments,
   readOnChainRun,
   readOnChainRuns,
+  readPayrollAdministrator,
   reclaimUnclaimedOnChain,
   revealPaymentOnChain,
 } from './lib/privatePayroll'
@@ -162,6 +163,7 @@ function AppShell() {
   const [liveDataLoaded, setLiveDataLoaded] = useState(false)
   const [chainError, setChainError] = useState<string | null>(null)
   const [activityUnavailable, setActivityUnavailable] = useState(false)
+  const [contractAdministrator, setContractAdministrator] = useState<Address | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
   const [walletModalOpen, setWalletModalOpen] = useState(false)
   const [walletConnectingId, setWalletConnectingId] = useState<WalletId | null>(null)
@@ -170,6 +172,10 @@ function AppShell() {
 
   const realMode = connected && walletMode === 'wallet' && chainOk && Boolean(contractAddress) && Boolean(walletClient) && Boolean(publicClient)
   const account = walletAddress as Address | undefined
+  const adminMismatch = Boolean(realMode && account && contractAdministrator && !isContractAdministrator(account, contractAdministrator))
+  const adminMismatchText = adminMismatch && account && contractAdministrator ? administratorMismatchMessage(account, contractAdministrator) : null
+  const adminBlocked = Boolean(realMode && (!contractAdministrator || (account && !isContractAdministrator(account, contractAdministrator))))
+  const adminWarning = adminMismatchText ?? (realMode && !contractAdministrator ? 'Contract administrator could not be verified. Retry loading before sending admin transactions.' : null)
 
   const showToast = (message: string, tone: 'success' | 'error' = 'success', txHash?: string) => {
     setToast({ message, tone, txHash })
@@ -290,6 +296,27 @@ function AppShell() {
   }, [walletMode, walletAddress])
 
   useEffect(() => {
+    if (!realMode || !contractAddress || !publicClient) {
+      setContractAdministrator(null)
+      return
+    }
+    let cancelled = false
+    readPayrollAdministrator(publicClient, contractAddress)
+      .then((administrator) => {
+        if (!cancelled) setContractAdministrator(administrator)
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setContractAdministrator(null)
+          setChainError(`Could not read contract administrator: ${errorMessage(error)}`)
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [realMode, contractAddress, publicClient, refreshKey])
+
+  useEffect(() => {
     if (!realMode || !contractAddress || !publicClient || !account) return
     let cancelled = false
     setChainError(null)
@@ -354,6 +381,7 @@ function AppShell() {
   }, [realMode, role, contractAddress, publicClient, account, refreshKey])
 
   const fundRun = async (id: string) => {
+    if (!ensureAdministrator()) return
     const run = runs.find((item) => item.id === id)
     if (connected && walletMode === 'wallet') {
       if (!chainOk) {
@@ -386,8 +414,13 @@ function AppShell() {
         setActiveRun((current) => current && current.id === id ? { ...current, status: 'Funded' } : current)
         setRefreshKey((key) => key + 1)
       } catch (error) {
-        const message = errorMessage(error)
-        showToast(message.startsWith("Your confidential token balance is lower than this run's total") ? message : `Funding failed: ${message}`, 'error')
+        const friendly = mapContractError(error)
+        if (friendly) {
+          showToast(friendly, 'error')
+        } else {
+          const message = errorMessage(error)
+          showToast(message.startsWith("Your confidential token balance is lower than this run's total") ? message : `Funding failed: ${message}`, 'error')
+        }
       } finally {
         setBusyAction(null)
         setFundingStep(null)
@@ -425,8 +458,8 @@ function AppShell() {
         showToast('Payment claimed on-chain', 'success', hash)
         setRefreshKey((key) => key + 1)
       } catch (error) {
-        const message = isClaimWindowClosedError(error) ? 'The claim window for this run has closed.' : `Claim failed: ${errorMessage(error)}`
-        showToast(message, 'error')
+        const friendly = mapContractError(error) ?? (isClaimWindowClosedError(error) ? 'The claim window for this run has closed.' : null)
+        showToast(friendly ?? `Claim failed: ${errorMessage(error)}`, 'error')
       } finally {
         setBusyAction(null)
       }
@@ -479,6 +512,14 @@ function AppShell() {
     } catch {}
   }
 
+  const ensureAdministrator = (): boolean => {
+    if (adminWarning) {
+      showToast(adminWarning, 'error')
+      return false
+    }
+    return true
+  }
+
   const ensureLiveReady = (action: string): boolean => {
     if (connected && walletMode === 'wallet') {
       if (!chainOk) {
@@ -512,6 +553,7 @@ function AppShell() {
   }
 
   const createRun = async () => {
+    if (!ensureAdministrator()) return
     if (!ensureLiveReady('create a payroll run')) return
     if (realMode && walletClient && publicClient && contractAddress && account) {
       setBusyAction('create-run')
@@ -520,7 +562,7 @@ function AppShell() {
         showToast('Payroll run created on-chain', 'success', hash)
         setRefreshKey((key) => key + 1)
       } catch (error) {
-        showToast(`Create run failed: ${errorMessage(error)}`, 'error')
+        showToast(mapContractError(error) ?? `Create run failed: ${errorMessage(error)}`, 'error')
       } finally {
         setBusyAction(null)
       }
@@ -548,6 +590,7 @@ function AppShell() {
   }
 
   const addPayment = async (runId: string, recipient: Address, amount: bigint): Promise<boolean> => {
+    if (!ensureAdministrator()) return false
     if (!ensureLiveReady('add a payment')) return false
     const run = runs.find((item) => item.id === runId)
     if (realMode && run?.chainRunId !== undefined && walletClient && publicClient && contractAddress && account) {
@@ -567,7 +610,7 @@ function AppShell() {
         setRefreshKey((key) => key + 1)
         return true
       } catch (error) {
-        showToast(`Add payment failed: ${errorMessage(error)}`, 'error')
+        showToast(mapContractError(error) ?? `Add payment failed: ${errorMessage(error)}`, 'error')
         return false
       } finally {
         setBusyAction(null)
@@ -581,6 +624,7 @@ function AppShell() {
   }
 
   const approveRun = async (runId: string) => {
+    if (!ensureAdministrator()) return
     if (!ensureLiveReady('approve a payroll run')) return
     const run = runs.find((item) => item.id === runId)
     if (realMode && run?.chainRunId !== undefined && walletClient && publicClient && contractAddress && account) {
@@ -597,7 +641,7 @@ function AppShell() {
         await syncActiveRun(run.chainRunId)
         setRefreshKey((key) => key + 1)
       } catch (error) {
-        showToast(`Approval failed: ${errorMessage(error)}`, 'error')
+        showToast(mapContractError(error) ?? `Approval failed: ${errorMessage(error)}`, 'error')
       } finally {
         setBusyAction(null)
       }
@@ -610,6 +654,7 @@ function AppShell() {
   }
 
   const cancelRun = async (runId: string) => {
+    if (!ensureAdministrator()) return
     if (!ensureLiveReady('cancel a payroll run')) return
     const run = runs.find((item) => item.id === runId)
     if (realMode && run?.chainRunId !== undefined && walletClient && publicClient && contractAddress && account) {
@@ -626,7 +671,7 @@ function AppShell() {
         await syncActiveRun(run.chainRunId)
         setRefreshKey((key) => key + 1)
       } catch (error) {
-        showToast(`Cancellation failed: ${errorMessage(error)}`, 'error')
+        showToast(mapContractError(error) ?? `Cancellation failed: ${errorMessage(error)}`, 'error')
       } finally {
         setBusyAction(null)
       }
@@ -639,6 +684,7 @@ function AppShell() {
   }
 
   const reclaimRun = async (runId: string) => {
+    if (!ensureAdministrator()) return
     if (!ensureLiveReady('reclaim unclaimed funds')) return
     const run = runs.find((item) => item.id === runId)
     if (realMode && run?.chainRunId !== undefined && walletClient && publicClient && contractAddress && account) {
@@ -656,7 +702,7 @@ function AppShell() {
         await syncActiveRun(run.chainRunId)
         setRefreshKey((key) => key + 1)
       } catch (error) {
-        showToast(`Reclaim failed: ${errorMessage(error)}`, 'error')
+        showToast(mapContractError(error) ?? `Reclaim failed: ${errorMessage(error)}`, 'error')
       } finally {
         setBusyAction(null)
       }
@@ -679,16 +725,16 @@ function AppShell() {
 
     <div className="app-main">
       <header className="app-topbar"><div className="app-topbar-left"><button className="mobile-nav-trigger" onClick={() => setMobileNav(true)} aria-label="Open navigation"><Menu size={21} /></button><span className="mobile-brand"><BrandMark /></span><div className="breadcrumbs"><span>{workspaceName}</span><ArrowRight size={13} /><b>{role === 'admin' ? 'Overview' : 'My payments'}</b></div></div><div className="app-topbar-actions"><button className="testnet-pill" onClick={() => { if (connected && walletMode === 'wallet' && !chainOk) { switchToPayflowChain().then(() => { setChainOk(true); showToast('Network switched to BNB testnet') }).catch(() => showToast('Could not switch network')) } }}><span className="live-dot" /> {connected && walletMode === 'wallet' && !chainOk ? 'Switch to BNB testnet' : 'BNB testnet'}</button><button className="role-toggle" onClick={() => setRole(role === 'admin' ? 'recipient' : 'admin')}><span className="role-toggle-dot" /> View as {role === 'admin' ? 'recipient' : 'admin'} <ChevronDown size={14} /></button>{connected ? <div className="wallet-menu-wrap"><button className="connected-wallet" onClick={() => setAccountMenuOpen((open) => !open)}><span className="wallet-avatar">U</span><span className="mono">{walletAddress ? shortAddress(walletAddress) : '0x71...A91C'}</span><ChevronDown size={14} /></button>{accountMenuOpen && <><button className="wallet-menu-backdrop" onClick={() => setAccountMenuOpen(false)} aria-label="Close wallet menu" /><div className="wallet-menu"><div className="wallet-menu-head"><span className="wallet-avatar">U</span><span><b>{walletMode === 'demo' ? 'Demo wallet' : 'Connected wallet'}</b><small className="mono">{walletAddress ? shortAddress(walletAddress) : 'Demo mode'}</small></span></div><div className="wallet-menu-status"><span className="live-dot" />{walletMode === 'demo' ? 'Demo mode' : chainOk ? 'BNB testnet' : 'Wrong network'}</div><button className="wallet-menu-disconnect" onClick={() => { void disconnectWallet() }}><LogOut size={15} /> Disconnect</button></div></>}</div> : <Button size="sm" variant="secondary" onClick={() => { void connectWallet() }} icon={<WalletCards size={15} />}>Connect wallet</Button>}</div></header>
-      <main className="app-content">{chainError && <div className="connect-banner load-error-banner"><div className="connect-banner-icon"><CircleAlert size={22} /></div><div><b>Could not load on-chain data</b><p>{chainError}</p></div><Button size="sm" variant="secondary" onClick={() => { setChainError(null); setRefreshKey((key) => key + 1) }} icon={<RefreshCw size={15} />}>Retry</Button></div>}{role === 'admin' ? <AdminDashboard runs={runs} activities={activities} connected={connected} loading={chainLoading || (realMode && !liveDataLoaded)} realMode={realMode} liveConfigured={liveConfigured} activityUnavailable={activityUnavailable} busyAction={busyAction} onConnect={() => { void connectWallet() }} onSelectRun={setActiveRun} onFundRun={fundRun} onNewRun={createRun} /> : <RecipientDashboard payments={payments} connected={connected} loading={chainLoading || (realMode && !liveDataLoaded)} realMode={realMode} liveConfigured={liveConfigured} walletAddress={walletAddress} busyAction={busyAction} onConnect={() => { void connectWallet() }} onClaim={claimPayment} onReveal={revealPayment} />}</main>
+      <main className="app-content">{chainError && <div className="connect-banner load-error-banner"><div className="connect-banner-icon"><CircleAlert size={22} /></div><div><b>Could not load on-chain data</b><p>{chainError}</p></div><Button size="sm" variant="secondary" onClick={() => { setChainError(null); setRefreshKey((key) => key + 1) }} icon={<RefreshCw size={15} />}>Retry</Button></div>}{role === 'admin' ? <AdminDashboard runs={runs} activities={activities} connected={connected} loading={chainLoading || (realMode && !liveDataLoaded)} realMode={realMode} liveConfigured={liveConfigured} adminWarning={adminWarning} adminBlocked={adminBlocked} activityUnavailable={activityUnavailable} busyAction={busyAction} onConnect={() => { void connectWallet() }} onSelectRun={setActiveRun} onFundRun={fundRun} onNewRun={createRun} /> : <RecipientDashboard payments={payments} connected={connected} loading={chainLoading || (realMode && !liveDataLoaded)} realMode={realMode} liveConfigured={liveConfigured} walletAddress={walletAddress} busyAction={busyAction} onConnect={() => { void connectWallet() }} onClaim={claimPayment} onReveal={revealPayment} />}</main>
       <nav className="mobile-bottom-nav"><a className={role === 'admin' ? 'bottom-active' : ''} href="#overview" onClick={() => setRole('admin')}><LayoutDashboard size={18} /><span>Overview</span></a><a href="#runs" onClick={() => setRole('admin')}><ReceiptText size={18} /><span>Runs</span></a><a className={role === 'recipient' ? 'bottom-active' : ''} href="#recipient" onClick={() => setRole('recipient')}><UsersRound size={18} /><span>Payments</span></a><a href="#docs"><BookOpen size={18} /><span>More</span></a></nav>
     </div>
-    {activeRun && <RunDetail run={activeRun} connected={connected} realMode={realMode} busyAction={busyAction} funding={busyAction === `fund-${activeRun.id}`} fundingStep={fundingStep} runActivity={activeRun.chainRunId !== undefined ? activities.filter((item) => item.runId === activeRun.chainRunId) : []} onClose={() => setActiveRun(null)} onFund={() => { void fundRun(activeRun.id) }} onRevealRecipient={(recipient) => revealRecipientAmount(activeRun, recipient)} onAddPayment={(recipient, amount) => addPayment(activeRun.id, recipient, amount)} onApprove={() => { void approveRun(activeRun.id) }} onCancel={() => { void cancelRun(activeRun.id) }} onReclaim={() => { void reclaimRun(activeRun.id) }} />}
+    {activeRun && <RunDetail run={activeRun} connected={connected} realMode={realMode} adminWarning={adminWarning} adminBlocked={adminBlocked} busyAction={busyAction} funding={busyAction === `fund-${activeRun.id}`} fundingStep={fundingStep} runActivity={activeRun.chainRunId !== undefined ? activities.filter((item) => item.runId === activeRun.chainRunId) : []} onClose={() => setActiveRun(null)} onFund={() => { void fundRun(activeRun.id) }} onRevealRecipient={(recipient) => revealRecipientAmount(activeRun, recipient)} onAddPayment={(recipient, amount) => addPayment(activeRun.id, recipient, amount)} onApprove={() => { void approveRun(activeRun.id) }} onCancel={() => { void cancelRun(activeRun.id) }} onReclaim={() => { void reclaimRun(activeRun.id) }} />}
     {toast && <div className={`toast toast-${toast.tone}`}>{toast.tone === 'error' ? <CircleAlert size={17} /> : <CheckCircle2 size={17} />}<span>{toast.message}</span>{toast.txHash && <a href={explorerTransactionUrl(toast.txHash)} target="_blank" rel="noreferrer">View tx <ArrowUpRight size={13} /></a>}</div>}
     {walletModalOpen && <WalletConnectModal connectingId={walletConnectingId} error={walletModalError} onClose={() => { if (!walletConnectingId) { setWalletModalOpen(false); setWalletModalError(null) } }} onSelect={(walletId) => { void connectWallet(walletId) }} onDemo={connectDemo} allowDemo={!liveConfigured} />}
   </div>
 }
 
-function AdminDashboard({ runs, activities, connected, loading, realMode, liveConfigured, activityUnavailable, busyAction, onConnect, onSelectRun, onFundRun, onNewRun }: { runs: PayrollRun[]; activities: ActivityItem[]; connected: boolean; loading: boolean; realMode: boolean; liveConfigured: boolean; activityUnavailable: boolean; busyAction: string | null; onConnect: () => void; onSelectRun: (run: PayrollRun) => void; onFundRun: (id: string) => void; onNewRun: () => void | Promise<void> }) {
+function AdminDashboard({ runs, activities, connected, loading, realMode, liveConfigured, adminWarning, adminBlocked, activityUnavailable, busyAction, onConnect, onSelectRun, onFundRun, onNewRun }: { runs: PayrollRun[]; activities: ActivityItem[]; connected: boolean; loading: boolean; realMode: boolean; liveConfigured: boolean; adminWarning: string | null; adminBlocked: boolean; activityUnavailable: boolean; busyAction: string | null; onConnect: () => void; onSelectRun: (run: PayrollRun) => void; onFundRun: (id: string) => void; onNewRun: () => void | Promise<void> }) {
   const active = runs.filter((run) => run.status === 'Funded' || run.status === 'Approved').length
   const pending = runs.reduce((total, run) => total + (run.recipients - run.claimed), 0)
   const totalRecipients = runs.reduce((total, run) => total + run.recipients, 0)
@@ -699,7 +745,8 @@ function AdminDashboard({ runs, activities, connected, loading, realMode, liveCo
   const pendingDetail = !hasRuns ? 'No runs yet' : pending === 0 ? 'No pending claims' : 'Awaiting recipient action'
   const claimedDetail = !hasRuns ? 'No runs yet' : `of ${totalRecipients} ${totalRecipients === 1 ? 'recipient' : 'recipients'}`
   return <>
-    <section className="page-intro"><div><span className="eyebrow"><span className="eyebrow-line" /> Administrator workspace</span><h1>{liveConfigured ? 'Payroll runs' : 'Good afternoon, Umar'}</h1><p>{liveConfigured ? 'Manage onchain payroll runs from the configured PrivatePayroll contract.' : 'Manage private payroll runs for Northstar Labs.'}</p></div><div className="page-actions"><Button variant="secondary" size="sm" icon={<ArrowUpRight size={15} />}>View docs</Button><Button size="sm" disabled={busyAction === 'create-run'} icon={busyAction === 'create-run' ? <LoaderCircle className="spin" size={15} /> : <ArrowRight size={15} />} onClick={connected ? () => { void onNewRun() } : onConnect}>{connected ? (busyAction === 'create-run' ? 'Creating…' : 'New payroll run') : 'Connect wallet'}</Button></div></section>
+    <section className="page-intro"><div><span className="eyebrow"><span className="eyebrow-line" /> Administrator workspace</span><h1>{liveConfigured ? 'Payroll runs' : 'Good afternoon, Umar'}</h1><p>{liveConfigured ? 'Manage onchain payroll runs from the configured PrivatePayroll contract.' : 'Manage private payroll runs for Northstar Labs.'}</p></div><div className="page-actions"><Button variant="secondary" size="sm" icon={<ArrowUpRight size={15} />}>View docs</Button><Button size="sm" disabled={busyAction === 'create-run' || adminBlocked} icon={busyAction === 'create-run' ? <LoaderCircle className="spin" size={15} /> : <ArrowRight size={15} />} onClick={connected ? () => { void onNewRun() } : onConnect}>{connected ? (busyAction === 'create-run' ? 'Creating…' : 'New payroll run') : 'Connect wallet'}</Button></div></section>
+    {adminWarning && <div className="connect-banner admin-warning-banner"><div className="connect-banner-icon"><CircleAlert size={22} /></div><div><b>Administrator wallet required</b><p>{adminWarning}</p></div></div>}
     {!connected && <div className="connect-banner"><div className="connect-banner-icon"><WalletCards size={22} /></div><div><b>Connect your wallet to manage payroll</b><p>{liveConfigured ? 'Connect your wallet on BNB testnet to load onchain payroll runs.' : 'Demo mode keeps the workflow local until a wallet and contract are connected.'}</p></div><Button size="sm" onClick={onConnect} icon={<ArrowRight size={15} />}>Connect wallet</Button></div>}
     <div className="metric-grid"><MetricCard icon={<ReceiptText size={18} />} label="Active payroll runs" value={String(active)} detail={activeDetail} tone="indigo" /><MetricCard icon={<UsersRound size={18} />} label="Total recipients" value={String(totalRecipients)} detail={recipientsDetail} tone="privacy" /><MetricCard icon={<Clock3 size={18} />} label="Pending claims" value={String(pending)} detail={pendingDetail} tone="warning" /><MetricCard icon={<BarChart3 size={18} />} label="Claimed payments" value={String(claimedPayments)} detail={claimedDetail} tone="success" /></div>
     <section id="runs" className="dashboard-grid"><div className="panel runs-panel"><div className="panel-header"><div><h2>Payroll runs</h2><p>Public status, private amounts.</p></div><button className="panel-menu" aria-label="More payroll run options"><MoreHorizontal size={18} /></button></div><div className="run-table"><div className="run-table-head"><span>Run</span><span>Status</span><span>Recipients</span><span>Created</span><span /></div>{loading && <div className="skeleton-list">{[0, 1, 2].map((index) => <div className="skeleton-row" key={index}><span className="skeleton-block" style={{ width: 32, height: 32, borderRadius: 9 }} /><span className="skeleton-block" style={{ flex: 1, maxWidth: 220 }} /><span className="skeleton-block" style={{ width: 70 }} /></div>)}</div>}{!loading && runs.length === 0 && <div className="empty-state">No payroll runs found on-chain yet.</div>}{runs.map((run) => <button className="run-row" key={run.id} onClick={() => onSelectRun(run)}><span className="run-name"><span className="run-icon"><ReceiptText size={16} /></span><span><b>{run.name}</b><small className="mono">{run.id}</small></span></span><StatusBadge status={run.status} /><span className="recipient-count"><b>{run.claimed}/{run.recipients}</b><small>claimed</small></span><span className="run-date">{run.created}</span><ArrowRight className="row-arrow" size={16} /></button>)}</div><div className="panel-footer"><a href="#runs">View all payroll runs <ArrowRight size={14} /></a><span><ShieldCheck size={14} /> Amounts stay encrypted</span></div></div><ActivityPanel activities={activities} loading={loading} unavailable={activityUnavailable} /></section>
@@ -749,7 +796,7 @@ function RecipientDashboard({ payments, connected, loading, realMode, liveConfig
   </>
 }
 
-function RunDetail({ run, connected, realMode, busyAction, funding, fundingStep, runActivity, onClose, onFund, onRevealRecipient, onAddPayment, onApprove, onCancel, onReclaim }: { run: PayrollRun; connected: boolean; realMode: boolean; busyAction: string | null; funding: boolean; fundingStep: string | null; runActivity: ActivityItem[]; onClose: () => void; onFund: () => void; onRevealRecipient: (recipient: Address) => Promise<string>; onAddPayment: (recipient: Address, amount: bigint) => Promise<boolean>; onApprove: () => void; onCancel: () => void; onReclaim: () => void }) {
+function RunDetail({ run, connected, realMode, adminWarning, adminBlocked, busyAction, funding, fundingStep, runActivity, onClose, onFund, onRevealRecipient, onAddPayment, onApprove, onCancel, onReclaim }: { run: PayrollRun; connected: boolean; realMode: boolean; adminWarning: string | null; adminBlocked: boolean; busyAction: string | null; funding: boolean; fundingStep: string | null; runActivity: ActivityItem[]; onClose: () => void; onFund: () => void; onRevealRecipient: (recipient: Address) => Promise<string>; onAddPayment: (recipient: Address, amount: bigint) => Promise<boolean>; onApprove: () => void; onCancel: () => void; onReclaim: () => void }) {
   const [revealedAmount, setRevealedAmount] = useState<string | null>(null)
   const [revealing, setRevealing] = useState(false)
   const [revealError, setRevealError] = useState<string | null>(null)
@@ -802,7 +849,7 @@ function RunDetail({ run, connected, realMode, busyAction, funding, fundingStep,
       setRevealing(false)
     }
   }
-  return <><div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="run-modal" role="dialog" aria-modal="true" aria-labelledby="run-modal-title"><div className="modal-header"><div><span className="eyebrow"><span className="eyebrow-line" /> Payroll run</span><h2 id="run-modal-title">{run.name}</h2><span className="mono muted">{run.id}</span></div><button className="modal-close" onClick={onClose} aria-label="Close run details"><X size={19} /></button></div><div className="modal-status-row"><StatusBadge status={run.status} /><span className="modal-public-note"><ShieldCheck size={14} /> Public status · private amounts</span></div><div className="modal-body"><div className="run-detail-stats"><div><span>Recipients</span><b>{run.recipients}</b></div><div><span>Claimed</span><b>{run.claimed}/{run.recipients}</b></div><div><span>Created</span><b>{run.created}</b></div></div>{run.status === 'Funded' && run.claimDeadline ? <div className="claim-deadline-banner"><Clock3 size={14} /> Claim deadline: <b>{formatClaimDeadline(run.claimDeadline)}</b></div> : null}<div className="modal-private-card"><div><PrivacyBadge /><h3>Recipient amounts</h3><p>Per-recipient values are hidden until an authorized reveal is requested.</p></div>{run.recipientAddresses && run.recipientAddresses.length > 0 ? run.recipientAddresses.map((address, index) => <div className="modal-recipient-row" key={address}><span className="run-icon"><UsersRound size={16} /></span><span><b>Recipient</b><small className="mono">{shortAddress(address)}</small></span>{index === 0 ? <button className="modal-reveal" disabled={revealing} onClick={() => { void revealAmount() }}>{revealedAmount ?? (revealing ? 'Decrypting…' : 'Encrypted amount')} {revealing ? <LoaderCircle className="spin" size={14} /> : revealedAmount ? <EyeOff size={14} /> : <Eye size={14} />}</button> : <span className="encrypted-cell"><LockKeyhole size={14} /> Encrypted amount</span>}</div>) : run.recipientAddresses ? <div className="empty-state">No recipients added yet.</div> : <><div className="modal-recipient-row"><span className="run-icon"><UsersRound size={16} /></span><span><b>Recipient A</b><small className="mono">0xA1...11CE</small></span><button className="modal-reveal" disabled={revealing} onClick={() => { void revealAmount() }}>{revealedAmount ?? (revealing ? 'Decrypting…' : 'Encrypted amount')} {revealing ? <LoaderCircle className="spin" size={14} /> : revealedAmount ? <EyeOff size={14} /> : <Eye size={14} />}</button></div><div className="modal-recipient-row"><span className="run-icon"><UsersRound size={16} /></span><span><b>Recipient B</b><small className="mono">0xB0...00B</small></span><span className="encrypted-cell"><LockKeyhole size={14} /> Encrypted amount</span></div></>}{revealError && <div className="form-error">{revealError}</div>}{run.status === 'Draft' && <form className="modal-payment-form" onSubmit={(event) => { void submitPayment(event) }}><div className="form-field"><label htmlFor="payment-recipient">Recipient address</label><input id="payment-recipient" value={recipientInput} onChange={(event) => setRecipientInput(event.target.value)} placeholder="0x..." disabled={adding} autoComplete="off" spellCheck={false} /></div><div className="form-field"><label htmlFor="payment-amount">Amount (cUSDT)</label><input id="payment-amount" value={amountInput} onChange={(event) => setAmountInput(event.target.value)} placeholder="2400.00" inputMode="decimal" disabled={adding} autoComplete="off" /></div>{paymentError && <div className="form-error">{paymentError}</div>}<Button type="submit" size="sm" disabled={adding} icon={adding ? <LoaderCircle className="spin" size={15} /> : <ArrowRight size={15} />}>{adding ? 'Encrypting & adding…' : 'Add encrypted payment'}</Button></form>}</div><div className="modal-timeline"><div className="timeline-item timeline-done"><span><Check size={14} /></span><div><b>Payroll run created</b><small>{run.created} · transaction confirmed</small></div></div><div className={`timeline-item ${run.status !== 'Draft' ? 'timeline-done' : ''}`}><span>{run.status !== 'Draft' ? <Check size={14} /> : <Clock3 size={14} />}</span><div><b>Payroll run approved</b><small>{run.status !== 'Draft' ? 'Recipients and amounts locked' : 'Awaiting administrator approval'}</small></div></div><div className={`timeline-item ${run.status === 'Funded' || run.status === 'Completed' || run.status === 'Expired' ? 'timeline-done' : ''}`}><span>{run.status === 'Funded' || run.status === 'Completed' || run.status === 'Expired' ? <Check size={14} /> : <Banknote size={14} />}</span><div><b>Funded and claimable</b><small>{run.status === 'Expired' ? 'Claim window closed' : run.status === 'Funded' || run.status === 'Completed' ? 'Recipients can claim authorized payments' : 'Fund to make payments claimable'}</small></div></div><div className={`timeline-item ${run.status === 'Expired' ? 'timeline-done' : ''}`}><span>{run.status === 'Expired' ? <Check size={14} /> : <Clock3 size={14} />}</span><div><b>Claim window expired</b><small>{run.status === 'Expired' ? 'Unclaimed funds returned to the administrator' : 'Funded runs expire after 90 days'}</small></div></div></div><div className="run-history"><div className="run-history-head"><b>Onchain history</b><span>Public events only</span></div>{runActivity.length === 0 ? <div className="empty-state">{realMode ? 'No onchain events for this run yet.' : 'Onchain history appears in live mode.'}</div> : runActivity.map((item) => <a className="run-history-item" key={`${item.txHash}-${item.title}-${item.time}`} href={item.txHash ? explorerTransactionUrl(item.txHash) : undefined} target="_blank" rel="noreferrer"><span className="run-history-dot" /><span><b>{item.title}</b><small>{item.detail} · {item.time}</small></span>{item.txHash && <span className="run-history-tx mono">{item.txHash.slice(0, 8)}…{item.txHash.slice(-4)} <ArrowUpRight size={12} /></span>}</a>)}</div></div><div className="modal-footer"><span className="modal-footer-note"><ShieldCheck size={14} /> {fundingStep ? `${fundingStep}…` : realMode ? 'On-chain transaction · BNB testnet' : 'Demo state · no contract call yet'}</span><div className="modal-footer-actions">{run.status === 'Draft' && <Button size="sm" variant="secondary" disabled={run.recipients === 0 || approving || adding || cancelling} onClick={onApprove} icon={approving ? <LoaderCircle className="spin" size={15} /> : <Check size={15} />}>{approving ? 'Approving…' : 'Approve run'}</Button>}{(run.status === 'Draft' || run.status === 'Approved') && <Button size="sm" variant="ghost" disabled={cancelling || adding || approving || funding} onClick={() => setConfirmAction('cancel')} icon={cancelling ? <LoaderCircle className="spin" size={15} /> : <X size={15} />}>{cancelling ? 'Cancelling…' : 'Cancel run'}</Button>}{run.status === 'Approved' && <Button size="sm" disabled={!connected || funding || cancelling} onClick={onFund} icon={funding ? <LoaderCircle className="spin" size={15} /> : <ArrowRight size={15} />}>{!connected ? 'Connect wallet' : funding ? 'Funding…' : 'Fund payroll run'}</Button>}{run.status === 'Funded' && run.claimDeadline && isClaimWindowClosed(run.claimDeadline) && <Button size="sm" variant="secondary" disabled={reclaiming} onClick={() => setConfirmAction('reclaim')} icon={reclaiming ? <LoaderCircle className="spin" size={15} /> : <RefreshCw size={15} />}>{reclaiming ? 'Reclaiming…' : 'Reclaim unclaimed funds'}</Button>}{run.status !== 'Approved' && <Button variant="secondary" size="sm" href={realMode && payrollContractAddress() ? explorerAddressUrl(payrollContractAddress()!) : undefined} icon={<ArrowUpRight size={15} />}>View on explorer</Button>}</div></div></section></div>{confirmAction && <ConfirmDialog title={confirmAction === 'cancel' ? 'Cancel this payroll run?' : 'Reclaim unclaimed funds?'} message={confirmAction === 'cancel' ? 'This marks the run as Cancelled. Recipients will not be able to claim.' : 'This marks the run Expired and returns unclaimed tokens to the administrator.'} confirmLabel={confirmAction === 'cancel' ? 'Cancel run' : 'Reclaim funds'} onConfirm={confirmAction === 'cancel' ? onCancel : onReclaim} onClose={() => setConfirmAction(null)} />}</>
+  return <><div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="run-modal" role="dialog" aria-modal="true" aria-labelledby="run-modal-title"><div className="modal-header"><div><span className="eyebrow"><span className="eyebrow-line" /> Payroll run</span><h2 id="run-modal-title">{run.name}</h2><span className="mono muted">{run.id}</span></div><button className="modal-close" onClick={onClose} aria-label="Close run details"><X size={19} /></button></div><div className="modal-status-row"><StatusBadge status={run.status} /><span className="modal-public-note"><ShieldCheck size={14} /> Public status · private amounts</span></div><div className="modal-body"><div className="run-detail-stats"><div><span>Recipients</span><b>{run.recipients}</b></div><div><span>Claimed</span><b>{run.claimed}/{run.recipients}</b></div><div><span>Created</span><b>{run.created}</b></div></div>{adminWarning && <div className="form-error admin-warning-inline">{adminWarning}</div>}{run.status === 'Funded' && run.claimDeadline ? <div className="claim-deadline-banner"><Clock3 size={14} /> Claim deadline: <b>{formatClaimDeadline(run.claimDeadline)}</b></div> : null}<div className="modal-private-card"><div><PrivacyBadge /><h3>Recipient amounts</h3><p>Per-recipient values are hidden until an authorized reveal is requested.</p></div>{run.recipientAddresses && run.recipientAddresses.length > 0 ? run.recipientAddresses.map((address, index) => <div className="modal-recipient-row" key={address}><span className="run-icon"><UsersRound size={16} /></span><span><b>Recipient</b><small className="mono">{shortAddress(address)}</small></span>{index === 0 ? <button className="modal-reveal" disabled={revealing} onClick={() => { void revealAmount() }}>{revealedAmount ?? (revealing ? 'Decrypting…' : 'Encrypted amount')} {revealing ? <LoaderCircle className="spin" size={14} /> : revealedAmount ? <EyeOff size={14} /> : <Eye size={14} />}</button> : <span className="encrypted-cell"><LockKeyhole size={14} /> Encrypted amount</span>}</div>) : run.recipientAddresses ? <div className="empty-state">No recipients added yet.</div> : <><div className="modal-recipient-row"><span className="run-icon"><UsersRound size={16} /></span><span><b>Recipient A</b><small className="mono">0xA1...11CE</small></span><button className="modal-reveal" disabled={revealing} onClick={() => { void revealAmount() }}>{revealedAmount ?? (revealing ? 'Decrypting…' : 'Encrypted amount')} {revealing ? <LoaderCircle className="spin" size={14} /> : revealedAmount ? <EyeOff size={14} /> : <Eye size={14} />}</button></div><div className="modal-recipient-row"><span className="run-icon"><UsersRound size={16} /></span><span><b>Recipient B</b><small className="mono">0xB0...00B</small></span><span className="encrypted-cell"><LockKeyhole size={14} /> Encrypted amount</span></div></>}{revealError && <div className="form-error">{revealError}</div>}{run.status === 'Draft' && <form className="modal-payment-form" onSubmit={(event) => { void submitPayment(event) }}><div className="form-field"><label htmlFor="payment-recipient">Recipient address</label><input id="payment-recipient" value={recipientInput} onChange={(event) => setRecipientInput(event.target.value)} placeholder="0x..." disabled={adding || adminBlocked} autoComplete="off" spellCheck={false} /></div><div className="form-field"><label htmlFor="payment-amount">Amount (cUSDT)</label><input id="payment-amount" value={amountInput} onChange={(event) => setAmountInput(event.target.value)} placeholder="2400.00" inputMode="decimal" disabled={adding || adminBlocked} autoComplete="off" /></div>{paymentError && <div className="form-error">{paymentError}</div>}<Button type="submit" size="sm" disabled={adding || adminBlocked} icon={adding ? <LoaderCircle className="spin" size={15} /> : <ArrowRight size={15} />}>{adding ? 'Encrypting & adding…' : 'Add encrypted payment'}</Button></form>}</div><div className="modal-timeline"><div className="timeline-item timeline-done"><span><Check size={14} /></span><div><b>Payroll run created</b><small>{run.created} · transaction confirmed</small></div></div><div className={`timeline-item ${run.status !== 'Draft' ? 'timeline-done' : ''}`}><span>{run.status !== 'Draft' ? <Check size={14} /> : <Clock3 size={14} />}</span><div><b>Payroll run approved</b><small>{run.status !== 'Draft' ? 'Recipients and amounts locked' : 'Awaiting administrator approval'}</small></div></div><div className={`timeline-item ${run.status === 'Funded' || run.status === 'Completed' || run.status === 'Expired' ? 'timeline-done' : ''}`}><span>{run.status === 'Funded' || run.status === 'Completed' || run.status === 'Expired' ? <Check size={14} /> : <Banknote size={14} />}</span><div><b>Funded and claimable</b><small>{run.status === 'Expired' ? 'Claim window closed' : run.status === 'Funded' || run.status === 'Completed' ? 'Recipients can claim authorized payments' : 'Fund to make payments claimable'}</small></div></div><div className={`timeline-item ${run.status === 'Expired' ? 'timeline-done' : ''}`}><span>{run.status === 'Expired' ? <Check size={14} /> : <Clock3 size={14} />}</span><div><b>Claim window expired</b><small>{run.status === 'Expired' ? 'Unclaimed funds returned to the administrator' : 'Funded runs expire after 90 days'}</small></div></div></div><div className="run-history"><div className="run-history-head"><b>Onchain history</b><span>Public events only</span></div>{runActivity.length === 0 ? <div className="empty-state">{realMode ? 'No onchain events for this run yet.' : 'Onchain history appears in live mode.'}</div> : runActivity.map((item) => <a className="run-history-item" key={`${item.txHash}-${item.title}-${item.time}`} href={item.txHash ? explorerTransactionUrl(item.txHash) : undefined} target="_blank" rel="noreferrer"><span className="run-history-dot" /><span><b>{item.title}</b><small>{item.detail} · {item.time}</small></span>{item.txHash && <span className="run-history-tx mono">{item.txHash.slice(0, 8)}…{item.txHash.slice(-4)} <ArrowUpRight size={12} /></span>}</a>)}</div></div><div className="modal-footer"><span className="modal-footer-note"><ShieldCheck size={14} /> {fundingStep ? `${fundingStep}…` : realMode ? 'On-chain transaction · BNB testnet' : 'Demo state · no contract call yet'}</span><div className="modal-footer-actions">{run.status === 'Draft' && <Button size="sm" variant="secondary" disabled={run.recipients === 0 || approving || adding || cancelling || adminBlocked} onClick={onApprove} icon={approving ? <LoaderCircle className="spin" size={15} /> : <Check size={15} />}>{approving ? 'Approving…' : 'Approve run'}</Button>}{(run.status === 'Draft' || run.status === 'Approved') && <Button size="sm" variant="ghost" disabled={cancelling || adding || approving || funding || adminBlocked} onClick={() => setConfirmAction('cancel')} icon={cancelling ? <LoaderCircle className="spin" size={15} /> : <X size={15} />}>{cancelling ? 'Cancelling…' : 'Cancel run'}</Button>}{run.status === 'Approved' && <Button size="sm" disabled={!connected || funding || cancelling || adminBlocked} onClick={onFund} icon={funding ? <LoaderCircle className="spin" size={15} /> : <ArrowRight size={15} />}>{!connected ? 'Connect wallet' : funding ? 'Funding…' : 'Fund payroll run'}</Button>}{run.status === 'Funded' && run.claimDeadline && isClaimWindowClosed(run.claimDeadline) && <Button size="sm" variant="secondary" disabled={reclaiming || adminBlocked} onClick={() => setConfirmAction('reclaim')} icon={reclaiming ? <LoaderCircle className="spin" size={15} /> : <RefreshCw size={15} />}>{reclaiming ? 'Reclaiming…' : 'Reclaim unclaimed funds'}</Button>}{run.status !== 'Approved' && <Button variant="secondary" size="sm" href={realMode && payrollContractAddress() ? explorerAddressUrl(payrollContractAddress()!) : undefined} icon={<ArrowUpRight size={15} />}>View on explorer</Button>}</div></div></section></div>{confirmAction && <ConfirmDialog title={confirmAction === 'cancel' ? 'Cancel this payroll run?' : 'Reclaim unclaimed funds?'} message={confirmAction === 'cancel' ? 'This marks the run as Cancelled. Recipients will not be able to claim.' : 'This marks the run Expired and returns unclaimed tokens to the administrator.'} confirmLabel={confirmAction === 'cancel' ? 'Cancel run' : 'Reclaim funds'} onConfirm={confirmAction === 'cancel' ? onCancel : onReclaim} onClose={() => setConfirmAction(null)} />}</>
 }
 
 function App() {

@@ -1,28 +1,32 @@
 import { useEffect, useState } from 'react'
 import { ArrowRight, ChevronRight, LoaderCircle, WalletCards, X } from 'lucide-react'
-import { discoverWalletProviders, type WalletId } from './lib/wallet'
+import { discoverWalletProviders, type Eip6963ProviderInfo, type WalletId } from './lib/wallet'
 
 export type WalletChoice = {
   id: WalletId
   name: string
   description: string
-  logo: string
 }
 
 export const walletChoices: WalletChoice[] = [
-  { id: 'okx', name: 'OKX Wallet', description: 'Browser extension', logo: 'okx' },
-  { id: 'metamask', name: 'MetaMask', description: 'Browser extension', logo: 'metamask' },
-  { id: 'subwallet', name: 'SubWallet', description: 'Browser extension', logo: 'subwallet' },
-  { id: 'phantom', name: 'Phantom', description: 'Browser extension', logo: 'phantom' },
-  { id: 'walletconnect', name: 'WalletConnect', description: 'Scan a QR code with your phone', logo: 'walletconnect' },
+  { id: 'okx', name: 'OKX Wallet', description: 'Browser extension' },
+  { id: 'metamask', name: 'MetaMask', description: 'Browser extension' },
+  { id: 'subwallet', name: 'SubWallet', description: 'Browser extension' },
+  { id: 'phantom', name: 'Phantom', description: 'Browser extension' },
+  { id: 'walletconnect', name: 'WalletConnect', description: 'Scan a QR code with your phone' },
 ]
 
-export function WalletLogo({ logo }: { logo: string }) {
-  if (logo === 'okx') return <span className="wc-logo wc-logo-okx" aria-hidden="true"><i /><i /><i /><i /></span>
-  if (logo === 'metamask') return <span className="wc-logo wc-logo-metamask" aria-hidden="true">M</span>
-  if (logo === 'subwallet') return <span className="wc-logo wc-logo-subwallet" aria-hidden="true">S</span>
-  if (logo === 'phantom') return <span className="wc-logo wc-logo-phantom" aria-hidden="true">P</span>
-  return <span className="wc-logo wc-logo-walletconnect" aria-hidden="true"><i /><i /><i /><i /></span>
+export function WalletIcon({ name, icon }: { name: string; icon?: string }) {
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    setFailed(false)
+  }, [icon])
+
+  if (icon && !failed) {
+    return <span className="wc-logo wc-logo-image" aria-hidden="true"><img src={icon} alt="" onError={() => setFailed(true)} /></span>
+  }
+  return <span className="wc-logo wc-logo-fallback" aria-hidden="true">{name.trim().charAt(0).toUpperCase()}</span>
 }
 
 export default function WalletConnectModal({ connectingId, error, onClose, onSelect, onDemo, allowDemo = true }: {
@@ -33,18 +37,17 @@ export default function WalletConnectModal({ connectingId, error, onClose, onSel
   onDemo: () => void
   allowDemo?: boolean
 }) {
-  const [detected, setDetected] = useState<Partial<Record<WalletId, boolean>>>({})
+  const [discovered, setDiscovered] = useState<Partial<Record<WalletId, Eip6963ProviderInfo>>>({})
 
   useEffect(() => {
     let cancelled = false
     discoverWalletProviders().then((providers) => {
       if (cancelled) return
-      setDetected({
-        okx: providers.has('okx'),
-        metamask: providers.has('metamask'),
-        subwallet: providers.has('subwallet'),
-        phantom: providers.has('phantom'),
-        walletconnect: false,
+      setDiscovered({
+        okx: providers.get('okx')?.info,
+        metamask: providers.get('metamask')?.info,
+        subwallet: providers.get('subwallet')?.info,
+        phantom: providers.get('phantom')?.info,
       })
     }).catch(() => undefined)
     return () => {
@@ -73,18 +76,21 @@ export default function WalletConnectModal({ connectingId, error, onClose, onSel
         <div className="wc-list">
           {walletChoices.map((wallet) => {
             const isConnecting = connectingId === wallet.id
-            const isDetected = detected[wallet.id]
+            const info = discovered[wallet.id]
+            const displayName = info?.name || wallet.name
             return (
               <button
-                className={`wc-option ${isDetected ? 'wc-option-detected' : ''}`}
+                className={`wc-option ${info ? 'wc-option-detected' : ''}`}
                 key={wallet.id}
                 onClick={() => onSelect(wallet.id)}
                 disabled={Boolean(connectingId)}
+                data-rdns={info?.rdns}
+                title={info?.rdns ? `${displayName} (${info.rdns})` : displayName}
               >
-                <WalletLogo logo={wallet.logo} />
+                <WalletIcon name={displayName} icon={info?.icon} />
                 <span className="wc-option-copy">
-                  <b>{wallet.name}</b>
-                  <small>{isDetected ? 'Detected in this browser' : wallet.description}</small>
+                  <b>{displayName}</b>
+                  <small>{info ? 'Detected in this browser' : wallet.description}</small>
                 </span>
                 {isConnecting ? <LoaderCircle className="spin" size={18} /> : <ChevronRight size={18} />}
               </button>

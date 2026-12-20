@@ -121,3 +121,56 @@ export function isClaimWindowClosedError(error: unknown): boolean {
   ].join(' ')
   return text.includes('ClaimWindowClosed')
 }
+
+export const CONTRACT_ERROR_MESSAGES: Record<string, string> = {
+  NotAdministrator: "Connected wallet is not this contract's administrator. Switch account in your wallet.",
+  InvalidStatus: "This action is not available for the payroll run's current status.",
+  ClaimWindowClosed: 'The claim window for this run has closed.',
+  ClaimWindowOpen: 'The claim window is still open. Try again after the claim deadline.',
+  AlreadyClaimed: 'This payment has already been claimed.',
+  UnknownPayment: 'No payment exists for this wallet in this run.',
+  DuplicateRecipient: 'This recipient already has a payment in this run.',
+}
+
+function collectErrorText(error: unknown, depth = 0): string {
+  if (depth > 5 || error === null || error === undefined) return ''
+  if (typeof error === 'string') return error
+  if (typeof error !== 'object') return String(error)
+  if (Array.isArray(error)) return error.map((entry) => collectErrorText(entry, depth + 1)).join(' ')
+  const record = error as Record<string, unknown>
+  const parts: string[] = []
+  for (const key of ['name', 'message', 'shortMessage', 'details', 'errorName']) {
+    const value = record[key]
+    if (typeof value === 'string') parts.push(value)
+  }
+  if (record.cause) parts.push(collectErrorText(record.cause, depth + 1))
+  if (record.data) parts.push(collectErrorText(record.data, depth + 1))
+  if (record.metaMessages) parts.push(collectErrorText(record.metaMessages, depth + 1))
+  return parts.join(' ')
+}
+
+export function mapContractError(error: unknown): string | null {
+  const text = collectErrorText(error)
+  for (const [name, message] of Object.entries(CONTRACT_ERROR_MESSAGES)) {
+    if (text.includes(name)) return message
+  }
+  return null
+}
+
+export function friendlyErrorMessage(error: unknown): string {
+  return mapContractError(error) ?? errorMessage(error)
+}
+
+export function isContractAdministrator(connectedAddress: string | null | undefined, administrator: string | null | undefined): boolean {
+  if (!connectedAddress || !administrator) return false
+  return connectedAddress.trim().toLowerCase() === administrator.trim().toLowerCase()
+}
+
+export function formatAdminAddress(address: string): string {
+  if (address.length <= 10) return address
+  return `0x${address.slice(2, 6)}…${address.slice(-4)}`
+}
+
+export function administratorMismatchMessage(connectedAddress: string, administrator: string): string {
+  return `Connected wallet ${formatAdminAddress(connectedAddress)} is not this contract's administrator (${formatAdminAddress(administrator)}). Switch account in your wallet.`
+}

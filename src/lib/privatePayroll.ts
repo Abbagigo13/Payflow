@@ -88,6 +88,11 @@ export const privatePayrollAbi = [
   { type: 'event', name: 'PayrollRunExpired', anonymous: false, inputs: [{ indexed: true, name: 'runId', type: 'uint256' }] },
   { type: 'error', name: 'ClaimWindowClosed', inputs: [] },
   { type: 'error', name: 'ClaimWindowOpen', inputs: [] },
+  { type: 'error', name: 'NotAdministrator', inputs: [] },
+  { type: 'error', name: 'InvalidStatus', inputs: [] },
+  { type: 'error', name: 'AlreadyClaimed', inputs: [] },
+  { type: 'error', name: 'UnknownPayment', inputs: [] },
+  { type: 'error', name: 'DuplicateRecipient', inputs: [] },
 ] as const
 
 export type OnChainRunStatus = 'Draft' | 'Approved' | 'Funded' | 'Completed' | 'Cancelled' | 'Expired'
@@ -152,6 +157,14 @@ function toRun(runId: number, raw: RawRun, recipients: Address[], claimDeadline:
     claimDeadline,
     recipients,
   }
+}
+
+export async function readPayrollAdministrator(publicClient: PublicClient, contractAddress: Address): Promise<Address> {
+  return publicClient.readContract({
+    address: contractAddress,
+    abi: privatePayrollAbi,
+    functionName: 'administrator',
+  }) as Promise<Address>
 }
 
 export async function readOnChainRun(publicClient: PublicClient, contractAddress: Address, runId: number): Promise<OnChainPayrollRun> {
@@ -384,6 +397,13 @@ export async function createPayrollRunOnChain(params: {
   contractAddress: Address
   account: Address
 }): Promise<Hash> {
+  await params.publicClient.simulateContract({
+    address: params.contractAddress,
+    abi: privatePayrollAbi,
+    functionName: 'createPayrollRun',
+    args: [],
+    account: params.account,
+  })
   const hash = await params.walletClient.writeContract({
     address: params.contractAddress,
     abi: privatePayrollAbi,
@@ -416,11 +436,19 @@ export async function addPaymentOnChain(params: {
     contractAddress: params.contractAddress,
     userAddress: params.account,
   })
+  const addArgs = [BigInt(params.runId), params.recipient, encrypted.encryptedValue as `0x${string}`, encrypted.inputProof] as const
+  await params.publicClient.simulateContract({
+    address: params.contractAddress,
+    abi: privatePayrollAbi,
+    functionName: 'addPayment',
+    args: addArgs,
+    account: params.account,
+  })
   const hash = await params.walletClient.writeContract({
     address: params.contractAddress,
     abi: privatePayrollAbi,
     functionName: 'addPayment',
-    args: [BigInt(params.runId), params.recipient, encrypted.encryptedValue as `0x${string}`, encrypted.inputProof],
+    args: addArgs,
     account: params.account,
     chain: bscTestnet,
   })
@@ -436,6 +464,13 @@ export async function approvePayrollRunOnChain(params: {
   runId: number
   account: Address
 }): Promise<Hash> {
+  await params.publicClient.simulateContract({
+    address: params.contractAddress,
+    abi: privatePayrollAbi,
+    functionName: 'approvePayrollRun',
+    args: [BigInt(params.runId)],
+    account: params.account,
+  })
   const hash = await params.walletClient.writeContract({
     address: params.contractAddress,
     abi: privatePayrollAbi,
@@ -456,6 +491,13 @@ export async function cancelPayrollRunOnChain(params: {
   runId: number
   account: Address
 }): Promise<Hash> {
+  await params.publicClient.simulateContract({
+    address: params.contractAddress,
+    abi: privatePayrollAbi,
+    functionName: 'cancelPayrollRun',
+    args: [BigInt(params.runId)],
+    account: params.account,
+  })
   const hash = await params.walletClient.writeContract({
     address: params.contractAddress,
     abi: privatePayrollAbi,
@@ -552,6 +594,13 @@ export async function fundPayrollRunOnChain(params: {
 
   params.onProgress?.('Funding')
   const fundingReference = keccak256(toHex(`payflow-funding:${params.runId}:${Date.now()}`))
+  await params.publicClient.simulateContract({
+    address: params.contractAddress,
+    abi: privatePayrollAbi,
+    functionName: 'fundPayrollRun',
+    args: [BigInt(params.runId), fundingReference],
+    account: params.account,
+  })
   const hash = await params.walletClient.writeContract({
     address: params.contractAddress,
     abi: privatePayrollAbi,
@@ -588,6 +637,13 @@ export async function claimPaymentOnChain(params: {
   runId: number
   account: Address
 }): Promise<Hash> {
+  await params.publicClient.simulateContract({
+    address: params.contractAddress,
+    abi: privatePayrollAbi,
+    functionName: 'claim',
+    args: [BigInt(params.runId)],
+    account: params.account,
+  })
   const hash = await params.walletClient.writeContract({
     address: params.contractAddress,
     abi: privatePayrollAbi,
@@ -608,6 +664,13 @@ export async function reclaimUnclaimedOnChain(params: {
   runId: number
   account: Address
 }): Promise<Hash> {
+  await params.publicClient.simulateContract({
+    address: params.contractAddress,
+    abi: privatePayrollAbi,
+    functionName: 'reclaimUnclaimed',
+    args: [BigInt(params.runId)],
+    account: params.account,
+  })
   const hash = await params.walletClient.writeContract({
     address: params.contractAddress,
     abi: privatePayrollAbi,

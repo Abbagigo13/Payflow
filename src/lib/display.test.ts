@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import type { Hash } from 'viem'
 import {
+  administratorMismatchMessage,
+  CONTRACT_ERROR_MESSAGES,
   errorMessage,
   formatClaimDeadline,
   formatTokenAmount,
   isClaimWindowClosed,
   isClaimWindowClosedError,
+  isContractAdministrator,
+  mapContractError,
   mapOnChainActivity,
   mapOnChainPayment,
   mapOnChainRun,
@@ -123,5 +127,29 @@ describe('display helpers', () => {
     expect(errorMessage(new Error('boom'))).toBe('boom')
     expect(errorMessage(Object.assign(new Error('long message'), { shortMessage: 'short reason' }))).toBe('short reason')
     expect(errorMessage('nope')).toBe('Transaction failed')
+  })
+
+  it('compares the connected wallet with the contract administrator case-insensitively', () => {
+    const admin = '0x2A9DdA16F68C4e67A4a889b662be682c2E784454'
+    expect(isContractAdministrator(admin.toLowerCase(), admin)).toBe(true)
+    expect(isContractAdministrator('0x1756aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab477', admin)).toBe(false)
+    expect(isContractAdministrator(null, admin)).toBe(false)
+    expect(isContractAdministrator(admin, null)).toBe(false)
+  })
+
+  it('builds the administrator mismatch banner message', () => {
+    const message = administratorMismatchMessage(
+      '0x1756aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab477',
+      '0x2a9dda16f68c4e67a4a889b662be682c2e784454',
+    )
+    expect(message).toBe("Connected wallet 0x1756…b477 is not this contract's administrator (0x2a9d…4454). Switch account in your wallet.")
+  })
+
+  it('maps custom contract errors to friendly messages', () => {
+    for (const name of ['NotAdministrator', 'InvalidStatus', 'ClaimWindowClosed', 'ClaimWindowOpen', 'AlreadyClaimed', 'UnknownPayment', 'DuplicateRecipient']) {
+      expect(mapContractError(new Error(`reverted with the following reason: ${name}()`))).toBe(CONTRACT_ERROR_MESSAGES[name])
+      expect(mapContractError({ cause: { data: { errorName: name } } })).toBe(CONTRACT_ERROR_MESSAGES[name])
+    }
+    expect(mapContractError(new Error('network timeout'))).toBeNull()
   })
 })

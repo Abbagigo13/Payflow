@@ -1,6 +1,6 @@
-import { createPublicClient, createWalletClient, custom, http, type Address, type PublicClient, type WalletClient } from 'viem'
+import { createPublicClient, createWalletClient, custom, fallback, http, type Address, type PublicClient, type WalletClient } from 'viem'
 import { bscTestnet } from 'viem/chains'
-import { isPayflowChain, payflowChainId, payflowChainParams, payflowConfig } from './chain'
+import { isPayflowChain, payflowChainId, payflowChainParams, payflowRpcUrls } from './chain'
 
 type InjectedEthereum = {
   request: (args: { method: string; params?: unknown[] }) => Promise<unknown>
@@ -12,11 +12,16 @@ type InjectedEthereum = {
   isPhantom?: boolean
 }
 
-type Eip6963ProviderInfo = {
+export type Eip6963ProviderInfo = {
   uuid: string
   name: string
   icon: string
   rdns: string
+}
+
+export type DiscoveredWallet = {
+  provider: InjectedEthereum
+  info?: Eip6963ProviderInfo
 }
 
 type Eip6963ProviderDetail = {
@@ -62,7 +67,10 @@ let activeWalletId: WalletId | undefined
 export function createPayflowPublicClient(): PublicClient {
   return createPublicClient({
     chain: bscTestnet,
-    transport: http(payflowConfig.rpcUrl),
+    transport: fallback(
+      payflowRpcUrls.map((url) => http(url, { retryCount: 2 } as { retryCount?: number })),
+      { retryCount: 2 },
+    ),
   })
 }
 
@@ -76,15 +84,15 @@ function walletIdFromInfo(info: Eip6963ProviderInfo): WalletId | undefined {
   return undefined
 }
 
-export async function discoverWalletProviders(timeoutMs = 250): Promise<Map<WalletId, InjectedEthereum>> {
-  const providers = new Map<WalletId, InjectedEthereum>()
+export async function discoverWalletProviders(timeoutMs = 250): Promise<Map<WalletId, DiscoveredWallet>> {
+  const providers = new Map<WalletId, DiscoveredWallet>()
   if (typeof window === 'undefined') return providers
 
   const onAnnounce = (event: Event) => {
     const detail = (event as CustomEvent<Eip6963ProviderDetail>).detail
     if (!detail?.provider || !detail.info) return
     const id = walletIdFromInfo(detail.info)
-    if (id && !providers.has(id)) providers.set(id, detail.provider)
+    if (id && !providers.has(id)) providers.set(id, { provider: detail.provider, info: detail.info })
   }
 
   window.addEventListener('eip6963:announceProvider', onAnnounce)
@@ -95,18 +103,18 @@ export async function discoverWalletProviders(timeoutMs = 250): Promise<Map<Wall
 
   if (!providers.has('okx')) {
     const okx = window.okxwallet ?? (window.ethereum?.isOkxWallet ? window.ethereum : undefined)
-    if (okx) providers.set('okx', okx)
+    if (okx) providers.set('okx', { provider: okx })
   }
   if (!providers.has('metamask') && window.ethereum?.isMetaMask) {
-    providers.set('metamask', window.ethereum)
+    providers.set('metamask', { provider: window.ethereum })
   }
   if (!providers.has('subwallet')) {
     const subwallet = window.SubWallet ?? (window.ethereum?.isSubWallet ? window.ethereum : undefined)
-    if (subwallet) providers.set('subwallet', subwallet)
+    if (subwallet) providers.set('subwallet', { provider: subwallet })
   }
   if (!providers.has('phantom')) {
     const phantom = window.phantom?.ethereum ?? (window.ethereum?.isPhantom ? window.ethereum : undefined)
-    if (phantom) providers.set('phantom', phantom)
+    if (phantom) providers.set('phantom', { provider: phantom })
   }
 
   return providers
@@ -117,11 +125,11 @@ async function resolveWalletProvider(walletId: WalletId): Promise<InjectedEthere
     throw new Error('WalletConnect is not configured in this build. Choose a browser wallet extension.')
   }
   const providers = await discoverWalletProviders()
-  const provider = providers.get(walletId)
-  if (!provider) {
+  const discovered = providers.get(walletId)
+  if (!discovered) {
     throw new Error(`${walletLabels[walletId]} was not detected in this browser. Install the extension and refresh.`)
   }
-  return provider
+  return discovered.provider
 }
 
 async function connectWithProvider(provider: InjectedEthereum, walletId: WalletId | undefined, publicClient: PublicClient): Promise<WalletConnection> {
