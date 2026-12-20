@@ -25,12 +25,13 @@ export function WalletLogo({ logo }: { logo: string }) {
   return <span className="wc-logo wc-logo-walletconnect" aria-hidden="true"><i /><i /><i /><i /></span>
 }
 
-export default function WalletConnectModal({ connectingId, error, onClose, onSelect, onDemo }: {
+export default function WalletConnectModal({ connectingId, error, onClose, onSelect, onDemo, allowDemo = true }: {
   connectingId: WalletId | null
   error: string | null
   onClose: () => void
   onSelect: (walletId: WalletId) => void
   onDemo: () => void
+  allowDemo?: boolean
 }) {
   const [detected, setDetected] = useState<Partial<Record<WalletId, boolean>>>({})
 
@@ -90,7 +91,7 @@ export default function WalletConnectModal({ connectingId, error, onClose, onSel
             )
           })}
         </div>
-        <button className="wc-demo" onClick={onDemo} disabled={Boolean(connectingId)}>Continue in demo mode <ArrowRight size={15} /></button>
+        {allowDemo && <button className="wc-demo" onClick={onDemo} disabled={Boolean(connectingId)}>Continue in demo mode <ArrowRight size={15} /></button>}
         <div className="wc-foot"><span className="wc-dot" /> BNB testnet only · BNB testnet is added and selected for you</div>
       </section>
     </div>

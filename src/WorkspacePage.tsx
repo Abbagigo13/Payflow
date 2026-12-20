@@ -822,7 +822,7 @@ function WorkspacePage() {
         </div>
       </footer>
 
-      {walletModalOpen && <WalletConnectModal connectingId={connectingId} error={walletError} onClose={() => { if (!connectingId) { setWalletModalOpen(false); setWalletError(null) } }} onSelect={(walletId) => { void connectWallet(walletId) }} onDemo={() => { setWalletModalOpen(false); setWalletError('Workspace sign-in requires a wallet connection.') }} />}
+      {walletModalOpen && <WalletConnectModal connectingId={connectingId} error={walletError} onClose={() => { if (!connectingId) { setWalletModalOpen(false); setWalletError(null) } }} onSelect={(walletId) => { void connectWallet(walletId) }} onDemo={() => { setWalletModalOpen(false); setWalletError('Workspace sign-in requires a wallet connection.') }} allowDemo={false} />}
     </div>
   )
 }
