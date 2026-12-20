@@ -451,6 +451,10 @@ button:focus-visible, a:focus-visible { outline: 3px solid rgba(255, 90, 47, .28
   .dp-docs-footer .lp-btn { width: 100%; }
   .dp-table th, .dp-table td { padding: 11px 12px; }
 }
+.claim-deadline { display: inline-flex; align-items: center; padding: 4px 8px; border-radius: 99px; color: var(--ink-muted); background: var(--surface-muted); font-size: 9px; font-weight: 600; white-space: nowrap; }
+.claim-deadline-closed, .claim-deadline-expired { color: var(--danger); background: var(--danger-surface); }
+.claim-deadline-banner { display: flex; align-items: center; gap: 7px; margin: 0 0 16px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink-muted); background: var(--surface-muted); font-size: 10px; }
+.claim-deadline-banner b { color: var(--ink); }
 .run-history { margin-top: 18px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface); }
 .run-history-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
 .run-history-head b { font-size: 11px; }

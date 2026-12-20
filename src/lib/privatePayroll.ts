@@ -1,6 +1,5 @@
 import {
   keccak256,
-  maxUint256,
   toHex,
   type Address,
   type Hash,
@@ -33,6 +32,13 @@ export const confidentialTokenAbi = [
     ],
     outputs: [],
   },
+  {
+    type: 'function',
+    name: 'confidentialBalanceOf',
+    stateMutability: 'view',
+    inputs: [{ name: 'account', type: 'address' }],
+    outputs: [{ name: '', type: 'bytes32' }],
+  },
 ] as const
 
 export const privatePayrollAbi = [
@@ -45,6 +51,8 @@ export const privatePayrollAbi = [
   { type: 'function', name: 'fundPayrollRun', stateMutability: 'nonpayable', inputs: [{ name: 'runId', type: 'uint256' }, { name: 'fundingReference', type: 'bytes32' }], outputs: [] },
   { type: 'function', name: 'claim', stateMutability: 'nonpayable', inputs: [{ name: 'runId', type: 'uint256' }], outputs: [] },
   { type: 'function', name: 'cancelPayrollRun', stateMutability: 'nonpayable', inputs: [{ name: 'runId', type: 'uint256' }], outputs: [] },
+  { type: 'function', name: 'reclaimUnclaimed', stateMutability: 'nonpayable', inputs: [{ name: 'runId', type: 'uint256' }], outputs: [] },
+  { type: 'function', name: 'CLAIM_WINDOW', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint64' }] },
   {
     type: 'function',
     name: 'getPayrollRun',
@@ -64,7 +72,11 @@ export const privatePayrollAbi = [
     ],
   },
   { type: 'function', name: 'getRecipients', stateMutability: 'view', inputs: [{ name: 'runId', type: 'uint256' }], outputs: [{ name: '', type: 'address[]' }] },
+  { type: 'function', name: 'getClaimDeadline', stateMutability: 'view', inputs: [{ name: 'runId', type: 'uint256' }], outputs: [{ name: '', type: 'uint64' }] },
   { type: 'function', name: 'getEncryptedPayment', stateMutability: 'view', inputs: [{ name: 'runId', type: 'uint256' }, { name: 'recipient', type: 'address' }], outputs: [{ name: '', type: 'bytes32' }] },
+  { type: 'function', name: 'getEncryptedTotal', stateMutability: 'view', inputs: [{ name: 'runId', type: 'uint256' }], outputs: [{ name: '', type: 'bytes32' }] },
+  { type: 'function', name: 'getEncryptedUnclaimed', stateMutability: 'view', inputs: [{ name: 'runId', type: 'uint256' }], outputs: [{ name: '', type: 'bytes32' }] },
+  { type: 'function', name: 'getFundedFlag', stateMutability: 'view', inputs: [{ name: 'runId', type: 'uint256' }], outputs: [{ name: '', type: 'bytes32' }] },
   { type: 'function', name: 'hasClaimed', stateMutability: 'view', inputs: [{ name: 'runId', type: 'uint256' }, { name: 'recipient', type: 'address' }], outputs: [{ name: '', type: 'bool' }] },
   { type: 'event', name: 'PayrollRunCreated', anonymous: false, inputs: [{ indexed: true, name: 'runId', type: 'uint256' }, { indexed: false, name: 'createdAt', type: 'uint64' }] },
   { type: 'event', name: 'PaymentAdded', anonymous: false, inputs: [{ indexed: true, name: 'runId', type: 'uint256' }, { indexed: true, name: 'recipient', type: 'address' }] },
@@ -73,11 +85,14 @@ export const privatePayrollAbi = [
   { type: 'event', name: 'PaymentClaimed', anonymous: false, inputs: [{ indexed: true, name: 'runId', type: 'uint256' }, { indexed: true, name: 'recipient', type: 'address' }] },
   { type: 'event', name: 'PayrollRunCompleted', anonymous: false, inputs: [{ indexed: true, name: 'runId', type: 'uint256' }] },
   { type: 'event', name: 'PayrollRunCancelled', anonymous: false, inputs: [{ indexed: true, name: 'runId', type: 'uint256' }] },
+  { type: 'event', name: 'PayrollRunExpired', anonymous: false, inputs: [{ indexed: true, name: 'runId', type: 'uint256' }] },
+  { type: 'error', name: 'ClaimWindowClosed', inputs: [] },
+  { type: 'error', name: 'ClaimWindowOpen', inputs: [] },
 ] as const
 
-export type OnChainRunStatus = 'Draft' | 'Approved' | 'Funded' | 'Completed' | 'Cancelled'
+export type OnChainRunStatus = 'Draft' | 'Approved' | 'Funded' | 'Completed' | 'Cancelled' | 'Expired'
 
-const statusNames: OnChainRunStatus[] = ['Draft', 'Approved', 'Funded', 'Completed', 'Cancelled']
+const statusNames: OnChainRunStatus[] = ['Draft', 'Approved', 'Funded', 'Completed', 'Cancelled', 'Expired']
 
 export type OnChainPayrollRun = {
   runId: number
@@ -85,6 +100,7 @@ export type OnChainPayrollRun = {
   createdAt: number
   recipientCount: number
   claimedCount: number
+  claimDeadline: number
   recipients: Address[]
 }
 
@@ -96,6 +112,7 @@ export type OnChainRecipientPayment = {
   createdAt: number
   recipientCount: number
   claimedCount: number
+  claimDeadline: number
 }
 
 export type OnChainActivity = {
@@ -125,19 +142,20 @@ type RawRun = {
   claimedCount: number
 }
 
-function toRun(runId: number, raw: RawRun, recipients: Address[]): OnChainPayrollRun {
+function toRun(runId: number, raw: RawRun, recipients: Address[], claimDeadline: number): OnChainPayrollRun {
   return {
     runId,
     status: statusNames[raw.status] ?? 'Draft',
     createdAt: Number(raw.createdAt),
     recipientCount: Number(raw.recipientCount),
     claimedCount: Number(raw.claimedCount),
+    claimDeadline,
     recipients,
   }
 }
 
 export async function readOnChainRun(publicClient: PublicClient, contractAddress: Address, runId: number): Promise<OnChainPayrollRun> {
-  const [raw, recipients] = await Promise.all([
+  const [raw, recipients, deadline] = await Promise.all([
     publicClient.readContract({
       address: contractAddress,
       abi: privatePayrollAbi,
@@ -150,8 +168,14 @@ export async function readOnChainRun(publicClient: PublicClient, contractAddress
       functionName: 'getRecipients',
       args: [BigInt(runId)],
     }) as Promise<Address[]>,
+    publicClient.readContract({
+      address: contractAddress,
+      abi: privatePayrollAbi,
+      functionName: 'getClaimDeadline',
+      args: [BigInt(runId)],
+    }) as Promise<bigint>,
   ])
-  return toRun(runId, raw, recipients)
+  return toRun(runId, raw, recipients, Number(deadline))
 }
 
 export async function readOnChainRuns(publicClient: PublicClient, contractAddress: Address): Promise<OnChainPayrollRun[]> {
@@ -192,6 +216,7 @@ export async function readOnChainRecipientPayments(
       createdAt: run.createdAt,
       recipientCount: run.recipientCount,
       claimedCount: run.claimedCount,
+      claimDeadline: run.claimDeadline,
     }
   }))
   return payments
@@ -269,6 +294,9 @@ export async function readOnChainActivity(publicClient: PublicClient, contractAd
       icon = 'claimed'
     } else if (raw.eventName === 'PayrollRunCancelled') {
       title = 'Payroll run cancelled'
+    } else if (raw.eventName === 'PayrollRunExpired') {
+      title = 'Unclaimed funds reclaimed'
+      icon = 'funded'
     }
 
     return {
@@ -375,40 +403,88 @@ export async function cancelPayrollRunOnChain(params: {
   return hash
 }
 
+export type FundingProgress = 'Checking balance' | 'Approving this run (1 hour)' | 'Funding' | 'Verifying funding'
+
+export type FundingResult = {
+  hash: Hash
+  funded: boolean
+}
+
+function toBigIntValue(entry: { value: boolean | bigint | number | string }, label: string): bigint {
+  if (typeof entry.value === 'bigint' || typeof entry.value === 'number') return BigInt(entry.value)
+  throw new Error(`Unexpected ${label} value`)
+}
+
 export async function fundPayrollRunOnChain(params: {
   walletClient: WalletClient
   publicClient: PublicClient
   contractAddress: Address
   runId: number
   account: Address
-}): Promise<Hash> {
+  onProgress?: (step: FundingProgress) => void
+}): Promise<FundingResult> {
+  await ensureFhevmRuntime()
+  const fhevm = createFhevmClient({
+    publicClient: params.publicClient,
+    chain: fhevmBscTestnet,
+  })
+
+  params.onProgress?.('Checking balance')
   const tokenAddress = await params.publicClient.readContract({
     address: params.contractAddress,
     abi: privatePayrollAbi,
     functionName: 'confidentialToken',
   }) as Address
 
-  const [isOperator] = await params.publicClient.readContract({
-    address: tokenAddress,
-    abi: confidentialTokenAbi,
-    functionName: 'isOperator',
-    args: [params.account, params.contractAddress],
-  }) as [boolean, `0x${string}`]
-
-  if (!isOperator) {
-    const until = Math.floor(Date.now() / 1000) + 30 * 24 * 60 * 60
-    const operatorHash = await params.walletClient.writeContract({
+  const [totalHandle, balanceHandle] = await Promise.all([
+    params.publicClient.readContract({
+      address: params.contractAddress,
+      abi: privatePayrollAbi,
+      functionName: 'getEncryptedTotal',
+      args: [BigInt(params.runId)],
+    }) as Promise<`0x${string}`>,
+    params.publicClient.readContract({
       address: tokenAddress,
       abi: confidentialTokenAbi,
-      functionName: 'setOperator',
-      args: [params.contractAddress, until, toHex(maxUint256, { size: 32 }), '0x'],
-      account: params.account,
-      chain: bscTestnet,
-    })
-    const operatorReceipt = await params.publicClient.waitForTransactionReceipt({ hash: operatorHash })
-    if (operatorReceipt.status !== 'success') throw new Error('Token operator authorization reverted')
+      functionName: 'confidentialBalanceOf',
+      args: [params.account],
+    }) as Promise<`0x${string}`>,
+  ])
+
+  const [totalEntry, balanceEntry] = await decryptHandles({
+    walletClient: params.walletClient,
+    publicClient: params.publicClient,
+    account: params.account,
+    requests: [
+      { contractAddress: params.contractAddress, handle: totalHandle },
+      { contractAddress: tokenAddress, handle: balanceHandle },
+    ],
+  })
+  const total = toBigIntValue(totalEntry, 'run total')
+  const balance = toBigIntValue(balanceEntry, 'confidential token balance')
+  if (balance < total) {
+    throw new Error("Your confidential token balance is lower than this run's total. Top up before funding.")
   }
 
+  params.onProgress?.('Approving this run (1 hour)')
+  const encryptedLimit = await fhevm.encryptValue({
+    value: { type: 'uint64', value: total },
+    contractAddress: tokenAddress,
+    userAddress: params.account,
+  })
+  const until = Math.floor(Date.now() / 1000) + 60 * 60
+  const operatorHash = await params.walletClient.writeContract({
+    address: tokenAddress,
+    abi: confidentialTokenAbi,
+    functionName: 'setOperator',
+    args: [params.contractAddress, until, encryptedLimit.encryptedValue as `0x${string}`, encryptedLimit.inputProof],
+    account: params.account,
+    chain: bscTestnet,
+  })
+  const operatorReceipt = await params.publicClient.waitForTransactionReceipt({ hash: operatorHash })
+  if (operatorReceipt.status !== 'success') throw new Error('Token operator authorization reverted')
+
+  params.onProgress?.('Funding')
   const fundingReference = keccak256(toHex(`payflow-funding:${params.runId}:${Date.now()}`))
   const hash = await params.walletClient.writeContract({
     address: params.contractAddress,
@@ -420,7 +496,23 @@ export async function fundPayrollRunOnChain(params: {
   })
   const receipt = await params.publicClient.waitForTransactionReceipt({ hash })
   if (receipt.status !== 'success') throw new Error('Funding transaction reverted')
-  return hash
+
+  params.onProgress?.('Verifying funding')
+  const fundedFlagHandle = await params.publicClient.readContract({
+    address: params.contractAddress,
+    abi: privatePayrollAbi,
+    functionName: 'getFundedFlag',
+    args: [BigInt(params.runId)],
+  }) as `0x${string}`
+  const [fundedEntry] = await decryptHandles({
+    walletClient: params.walletClient,
+    publicClient: params.publicClient,
+    account: params.account,
+    requests: [{ contractAddress: params.contractAddress, handle: fundedFlagHandle }],
+  })
+  if (typeof fundedEntry.value !== 'boolean') throw new Error('Unexpected funding flag value')
+
+  return { hash, funded: fundedEntry.value }
 }
 
 export async function claimPaymentOnChain(params: {
@@ -443,6 +535,26 @@ export async function claimPaymentOnChain(params: {
   return hash
 }
 
+export async function reclaimUnclaimedOnChain(params: {
+  walletClient: WalletClient
+  publicClient: PublicClient
+  contractAddress: Address
+  runId: number
+  account: Address
+}): Promise<Hash> {
+  const hash = await params.walletClient.writeContract({
+    address: params.contractAddress,
+    abi: privatePayrollAbi,
+    functionName: 'reclaimUnclaimed',
+    args: [BigInt(params.runId)],
+    account: params.account,
+    chain: bscTestnet,
+  })
+  const receipt = await params.publicClient.waitForTransactionReceipt({ hash })
+  if (receipt.status !== 'success') throw new Error('Reclaim transaction reverted')
+  return hash
+}
+
 let fhevmRuntimePromise: Promise<void> | undefined
 
 function ensureFhevmRuntime(): Promise<void> {
@@ -456,6 +568,40 @@ function ensureFhevmRuntime(): Promise<void> {
     })
   }
   return fhevmRuntimePromise
+}
+
+type DecryptedEntry = { type: string; value: boolean | bigint | number | string }
+
+async function decryptHandles(params: {
+  walletClient: WalletClient
+  publicClient: PublicClient
+  account: Address
+  requests: Array<{ contractAddress: Address; handle: `0x${string}` }>
+}): Promise<DecryptedEntry[]> {
+  await ensureFhevmRuntime()
+  const fhevm = createFhevmClient({
+    publicClient: params.publicClient,
+    chain: fhevmBscTestnet,
+  })
+  const transportKeyPair = await fhevm.generateTransportKeyPair()
+  const contractAddresses = [...new Set(params.requests.map((request) => request.contractAddress))]
+  const signedPermit = await signDecryptionPermit(fhevm, {
+    contractAddresses,
+    startTimestamp: Math.floor(Date.now() / 1000),
+    durationSeconds: 600,
+    signerAddress: params.account,
+    signer: params.walletClient,
+    transportKeyPair,
+  })
+  const decrypted = await fhevm.decryptValuesFromPairs({
+    pairs: params.requests.map((request) => ({
+      encryptedValue: request.handle,
+      contractAddress: request.contractAddress,
+    })),
+    transportKeyPair,
+    signedPermit,
+  })
+  return decrypted as DecryptedEntry[]
 }
 
 export async function revealPaymentOnChain(params: {
@@ -475,26 +621,11 @@ export async function revealPaymentOnChain(params: {
     args: [BigInt(params.runId), params.recipient],
   }) as `0x${string}`
 
-  const fhevm = createFhevmClient({
+  const [decrypted] = await decryptHandles({
+    walletClient: params.walletClient,
     publicClient: params.publicClient,
-    chain: fhevmBscTestnet,
-  })
-
-  const transportKeyPair = await fhevm.generateTransportKeyPair()
-  const signedPermit = await signDecryptionPermit(fhevm, {
-    contractAddresses: [params.contractAddress],
-    startTimestamp: Math.floor(Date.now() / 1000),
-    durationSeconds: 600,
-    signerAddress: params.account,
-    signer: params.walletClient,
-    transportKeyPair,
-  })
-
-  const decrypted = await fhevm.decryptValue({
-    encryptedValue: handle,
-    contractAddress: params.contractAddress,
-    transportKeyPair,
-    signedPermit,
+    account: params.account,
+    requests: [{ contractAddress: params.contractAddress, handle }],
   })
 
   if (typeof decrypted.value !== 'bigint' && typeof decrypted.value !== 'number') {

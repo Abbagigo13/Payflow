@@ -1,8 +1,8 @@
 import { formatUnits, type Address } from 'viem'
 import type { OnChainActivity, OnChainPayrollRun, OnChainRecipientPayment } from './privatePayroll'
 
-export type RunStatus = 'Draft' | 'Approved' | 'Funded' | 'Completed' | 'Cancelled'
-export type PaymentStatus = 'Claimable' | 'Claimed' | 'Pending' | 'Cancelled'
+export type RunStatus = 'Draft' | 'Approved' | 'Funded' | 'Completed' | 'Cancelled' | 'Expired'
+export type PaymentStatus = 'Claimable' | 'Claimed' | 'Pending' | 'Cancelled' | 'Expired'
 
 export type PayrollRun = {
   id: string
@@ -13,6 +13,7 @@ export type PayrollRun = {
   created: string
   date: string
   chainRunId?: number
+  claimDeadline?: number
   recipientAddresses?: Address[]
 }
 
@@ -34,6 +35,7 @@ export type Payment = {
   amount: string
   tx: string
   chainRunId?: number
+  claimDeadline?: number
 }
 
 export function formatRunDate(timestamp: number): string {
@@ -51,6 +53,7 @@ export function mapOnChainRun(run: OnChainPayrollRun): PayrollRun {
     created,
     date: created,
     chainRunId: run.runId,
+    claimDeadline: run.claimDeadline,
     recipientAddresses: run.recipients,
   }
 }
@@ -60,9 +63,11 @@ export function mapOnChainPayment(payment: OnChainRecipientPayment): Payment {
     ? 'Claimed'
     : payment.status === 'Funded'
       ? 'Claimable'
-      : payment.status === 'Cancelled'
-        ? 'Cancelled'
-        : 'Pending'
+      : payment.status === 'Expired'
+        ? 'Expired'
+        : payment.status === 'Cancelled'
+          ? 'Cancelled'
+          : 'Pending'
   return {
     id: `P-${payment.runId}`,
     run: `Payroll run #${payment.runId}`,
@@ -71,6 +76,7 @@ export function mapOnChainPayment(payment: OnChainRecipientPayment): Payment {
     amount: '',
     tx: '',
     chainRunId: payment.runId,
+    claimDeadline: payment.claimDeadline,
   }
 }
 
@@ -96,4 +102,22 @@ export function errorMessage(error: unknown): string {
     return shortMessage || error.message.split('\n')[0]
   }
   return 'Transaction failed'
+}
+
+export function formatClaimDeadline(deadline: number): string {
+  if (!deadline) return ''
+  return new Date(deadline * 1000).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' })
+}
+
+export function isClaimWindowClosed(deadline: number, nowSeconds = Math.floor(Date.now() / 1000)): boolean {
+  return deadline > 0 && nowSeconds > deadline
+}
+
+export function isClaimWindowClosedError(error: unknown): boolean {
+  const text = [
+    error instanceof Error ? error.message : '',
+    (error as { shortMessage?: string } | null)?.shortMessage ?? '',
+    (error as { details?: string } | null)?.details ?? '',
+  ].join(' ')
+  return text.includes('ClaimWindowClosed')
 }

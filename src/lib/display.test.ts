@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest'
 import type { Hash } from 'viem'
 import {
   errorMessage,
+  formatClaimDeadline,
   formatTokenAmount,
+  isClaimWindowClosed,
+  isClaimWindowClosedError,
   mapOnChainActivity,
   mapOnChainPayment,
   mapOnChainRun,
@@ -17,6 +20,7 @@ describe('display helpers', () => {
       createdAt: 1_767_225_600,
       recipientCount: 2,
       claimedCount: 1,
+      claimDeadline: 1_767_225_600,
       recipients: ['0x1111111111111111111111111111111111111111'],
     }
     const mapped = mapOnChainRun(run)
@@ -26,7 +30,34 @@ describe('display helpers', () => {
     expect(mapped.recipients).toBe(2)
     expect(mapped.claimed).toBe(1)
     expect(mapped.chainRunId).toBe(7)
+    expect(mapped.claimDeadline).toBe(1_767_225_600)
     expect(mapped.recipientAddresses).toEqual(run.recipients)
+  })
+
+  it('maps expired runs and payments', () => {
+    const expiredRun = mapOnChainRun({
+      runId: 9,
+      status: 'Expired',
+      createdAt: 1_767_225_600,
+      recipientCount: 2,
+      claimedCount: 1,
+      claimDeadline: 1_767_225_600,
+      recipients: [],
+    })
+    expect(expiredRun.status).toBe('Expired')
+
+    const expiredPayment = mapOnChainPayment({
+      runId: 9,
+      recipient: '0x1111111111111111111111111111111111111111',
+      status: 'Expired',
+      claimed: false,
+      createdAt: 1_767_225_600,
+      recipientCount: 2,
+      claimedCount: 1,
+      claimDeadline: 1_767_225_600,
+    })
+    expect(expiredPayment.status).toBe('Expired')
+    expect(expiredPayment.claimDeadline).toBe(1_767_225_600)
   })
 
   it('maps recipient payment status', () => {
@@ -38,6 +69,7 @@ describe('display helpers', () => {
       createdAt: 1_767_225_600,
       recipientCount: 2,
       claimedCount: 0,
+      claimDeadline: 1_767_225_600,
     }
     expect(mapOnChainPayment(base).status).toBe('Claimable')
     expect(mapOnChainPayment({ ...base, claimed: true }).status).toBe('Claimed')
@@ -70,6 +102,21 @@ describe('display helpers', () => {
   it('formats token amounts with six decimals', () => {
     expect(formatTokenAmount(2_400_000_000n)).toBe('2,400.00 cUSDT')
     expect(formatTokenAmount(0n)).toBe('0.00 cUSDT')
+  })
+
+  it('formats and checks claim deadlines', () => {
+    const deadline = Date.UTC(2027, 0, 15, 12) / 1000
+    expect(formatClaimDeadline(0)).toBe('')
+    expect(formatClaimDeadline(deadline)).toBe('Jan 15, 2027')
+    expect(isClaimWindowClosed(deadline, deadline)).toBe(false)
+    expect(isClaimWindowClosed(deadline, deadline + 1)).toBe(true)
+    expect(isClaimWindowClosed(0, deadline + 1)).toBe(false)
+  })
+
+  it('recognizes ClaimWindowClosed errors', () => {
+    expect(isClaimWindowClosedError(new Error('reverted: ClaimWindowClosed'))).toBe(true)
+    expect(isClaimWindowClosedError(Object.assign(new Error('failed'), { shortMessage: 'ClaimWindowClosed' }))).toBe(true)
+    expect(isClaimWindowClosedError(new Error('some other error'))).toBe(false)
   })
 
   it('extracts readable error messages', () => {
