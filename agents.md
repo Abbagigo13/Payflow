@@ -22,6 +22,9 @@ npm run contracts:typecheck
 npm run contracts:build
 npm run contracts:test
 npm run contracts:deploy:testnet
+npm run db:migrate
+npm run server:dev
+npm run server:typecheck
 ```
 
 Windows PowerShell does not support `export VAR=value`; use:
@@ -47,6 +50,8 @@ $env:VAR = "value"
 | Hardhat config | `hardhat.config.ts` |
 | Environment example | `.env.example` |
 | Deployment docs | `deployment.md`, `docs/phase-2-deployment.md` |
+| Workspace backend | `server/src/*`, `server/db/schema.sql`, `docker-compose.yml` |
+| Workspace frontend | `src/WorkspacePage.tsx`, `src/lib/backend.ts` |
 
 ## Non-negotiable invariants
 

@@ -59,6 +59,33 @@ VITE_PAYFLOW_PUBLIC_TOKEN_ADDRESS=0x...
 
 `VITE_*` variables are visible in the browser. Never put private keys in them.
 
+## Workspace backend (Postgres)
+
+The `/workspace` route requires the Express + Postgres workspace API.
+
+Start Postgres locally with Docker:
+
+```bash
+docker compose up -d postgres
+```
+
+Set backend variables (in `.env` or your shell):
+
+```bash
+DATABASE_URL=postgresql://payflow:payflow@localhost:5432/payflow
+PORT=8787
+CORS_ORIGIN=http://localhost:5173
+```
+
+Run the migration and start the API in a second terminal:
+
+```bash
+npm run db:migrate
+npm run server:dev
+```
+
+The frontend calls `/api`; Vite proxies it to `http://localhost:8787` in development. Set `VITE_API_URL=/api` (default) or a full URL in `.env.local` for a deployed API.
+
 ## Run the frontend
 
 ```bash
@@ -92,6 +119,9 @@ npm run contracts:typecheck  # Hardhat config/test/script TypeScript check
 npm run contracts:build      # Compile Solidity contracts
 npm run contracts:test       # Run FHEVM contract tests
 npm run test:e2e             # Playwright browser smoke tests
+npm run server:typecheck     # Workspace API TypeScript check
+npm run server:dev           # Start workspace API (needs Postgres)
+npm run db:migrate           # Apply Postgres schema
 ```
 
 Install the Playwright Chromium browser once before running e2e tests:

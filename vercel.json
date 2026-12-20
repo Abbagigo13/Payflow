@@ -3,6 +3,8 @@
     { "source": "/app", "destination": "/index.html" },
     { "source": "/app/(.*)", "destination": "/index.html" },
     { "source": "/docs", "destination": "/index.html" },
-    { "source": "/docs/(.*)", "destination": "/index.html" }
+    { "source": "/docs/(.*)", "destination": "/index.html" },
+    { "source": "/workspace", "destination": "/index.html" },
+    { "source": "/workspace/(.*)", "destination": "/index.html" }
   ]
 }

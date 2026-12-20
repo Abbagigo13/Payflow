@@ -342,6 +342,17 @@ Activity items link to the transaction on BscScan when a hash is available.
 - Contracts: `hardhat build` / `hardhat test`.
 - Contract TypeScript: `tsc --project tsconfig.hardhat.json --noEmit`.
 
+## Roadmap workspace architecture
+
+The `/workspace` route adds the roadmap product features on top of the payroll core:
+
+- **Frontend:** `src/WorkspacePage.tsx` with wallet sign-in, organization selector, members, notifications, compliance reports, and treasury approvals.
+- **API client:** `src/lib/backend.ts` using `VITE_API_URL` (default `/api`, proxied to `http://localhost:8787` in development).
+- **Backend:** `server/src/index.ts` Express API with wallet nonce + EIP-191 signature verification, opaque session tokens, and role checks (`owner`, `admin`, `treasurer`, `viewer`).
+- **Database:** PostgreSQL schema in `server/db/schema.sql`, applied with `npm run db:migrate`. Tables cover auth nonces/sessions, organizations/members, notification preferences/notifications, compliance reports, treasury policies, and treasury approvals.
+- **Privacy boundary:** the API rejects metadata/summary objects containing sensitive key names (`amount`, `salary`, `compensation`, `wage`, `rate`, `plaintext`). Compliance reports are generated from public run/event metadata only. Confidential amounts remain onchain in `PrivatePayroll`.
+- **Local Postgres:** `docker-compose.yml` provides a Postgres 16 service; configure `DATABASE_URL` for the API.
+
 ## Deployment architecture
 
 1. Deploy or confirm an ERC-7984 confidential token on BNB testnet.

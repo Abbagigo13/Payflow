@@ -77,9 +77,20 @@ If the same payment is claimed twice, the contract rejects the second attempt.
 - `MockConfidentialToken.sol` — local FHEVM test token that exercises encrypted funding and claim settlement.
 - Hardhat 3 + Zama FHEVM plugin test suite covering privacy, lifecycle, settlement, and event payload invariants.
 
+### Roadmap workspace (Postgres-backed)
+
+The `/workspace` route adds the roadmap features on top of the confidential payroll core:
+
+- **Organizations and roles** — owner, admin, treasurer, and viewer memberships.
+- **Notifications** — per-wallet preferences, unread state, report/treasury events, and test notifications.
+- **Compliance reports** — reports generated from public onchain run/event metadata only; plaintext payroll amounts are rejected by the API.
+- **Treasury controls** — policy-driven approval workflows for funding and reclaim actions with multi-member approvals.
+
+The workspace API lives in `server/` (Express + `pg`) and uses **PostgreSQL**. See [setup.md](setup.md) for local Postgres setup with `docker-compose.yml` and `npm run db:migrate`.
+
 ### Current scope boundaries
 
-This is a testnet-focused milestone. The contract and frontend are wired for a real BNB testnet deployment, but the workspace has not been deployed to BNB testnet yet. Organization accounts, notifications, compliance workflows, and advanced treasury features are intentionally deferred until the core confidential payment path is proven end to end on testnet.
+This is a testnet-focused milestone. The confidential payroll contract and frontend are wired for BNB testnet, and the roadmap workspace API requires a running Postgres instance. Production hardening, external notification delivery providers, and mainnet audit work remain future work.
 
 ## Tech stack
 
@@ -255,10 +266,10 @@ Completed in Phase 2:
 
 Next:
 
-- Deploy to BNB Smart Chain testnet and verify the pinned confidential token interface.
-- End-to-end testnet rehearsal with administrator and recipient wallets.
-- Transaction history and richer per-run audit views.
-- Organization accounts, notifications, compliance exports, and advanced treasury controls.
+- Verify the new contract features end to end on BNB testnet (funding safety flag, claim window, reclaim/expired flow).
+- Add external notification delivery providers (email/push) on top of the workspace API.
+- Add organization/treasury enforcement directly into onchain actions.
+- Mainnet hardening and independent security audit.
 
 ## Hackathon context
 
