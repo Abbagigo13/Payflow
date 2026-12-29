@@ -130,6 +130,7 @@ export const CONTRACT_ERROR_MESSAGES: Record<string, string> = {
   AlreadyClaimed: 'This payment has already been claimed.',
   UnknownPayment: 'No payment exists for this wallet in this run.',
   DuplicateRecipient: 'This recipient already has a payment in this run.',
+  FundingNotSubmitted: 'Fund this run before opening claims.',
 }
 
 function collectErrorText(error: unknown, depth = 0): string {

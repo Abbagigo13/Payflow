@@ -61,6 +61,9 @@ contract PrivatePayroll is ZamaBscConfig {
     /// @dev Encrypted amount of this run's funds that recipients have not claimed yet.
     mapping(uint256 runId => euint64) private _unclaimed;
     mapping(uint256 runId => uint64) private _claimDeadline;
+    /// @dev True once `fundPayrollRun` has been called for the run (the run may still be unfunded).
+    mapping(uint256 runId => bool) private _fundingSubmitted;
+    mapping(uint256 runId => bytes32) private _fundingReference;
 
     uint256 private _reentrancyStatus = 1;
 
@@ -74,10 +77,12 @@ contract PrivatePayroll is ZamaBscConfig {
     error Reentrancy();
     error ClaimWindowOpen();
     error ClaimWindowClosed();
+    error FundingNotSubmitted();
 
     event PayrollRunCreated(uint256 indexed runId, uint64 createdAt);
     event PaymentAdded(uint256 indexed runId, address indexed recipient);
     event PayrollRunApproved(uint256 indexed runId);
+    event FundingSubmitted(uint256 indexed runId, bytes32 indexed fundingReference);
     event PayrollRunFunded(uint256 indexed runId, bytes32 indexed fundingReference);
     event PaymentClaimed(uint256 indexed runId, address indexed recipient);
     event PayrollRunCompleted(uint256 indexed runId);
@@ -171,38 +176,54 @@ contract PrivatePayroll is ZamaBscConfig {
     /// @notice Pulls the encrypted run total from the administrator into the payroll contract.
     /// @dev The administrator must first authorize this contract as an operator on the confidential token.
     ///      The token does NOT revert when the administrator's balance is too low: it moves 0 instead.
-    ///      The returned `transferred` amount is compared with the run total and the (encrypted)
-    ///      result is stored, so claims only pay out for runs that were fully funded.
-    ///      The administrator can decrypt the flag via `getFundedFlag`.
-    ///      Funding starts the claim window.
+    ///      The run therefore stays `Approved` after this call and recipients cannot claim yet. The
+    ///      administrator decrypts the encrypted flag from `getFundedFlag` and, only if it is true,
+    ///      calls `openClaims`. If it is false, nothing was lost: top up and call this function again.
+    ///      Repeated calls are safe: only the part that is still missing is pulled, so the run can
+    ///      never be charged twice.
     function fundPayrollRun(uint256 runId, bytes32 fundingReference) external onlyAdministrator nonReentrant {
         PayrollRun storage run = _run(runId);
         if (run.status != PayrollStatus.Approved) revert InvalidStatus();
 
-        run.status = PayrollStatus.Funded;
-        _claimDeadline[runId] = uint64(block.timestamp) + CLAIM_WINDOW;
-
         euint64 total = _runTotals[runId];
-        FHE.allowTransient(total, confidentialToken);
+        // What this run already holds. A token transfer is all-or-nothing, so this is 0 or `total`.
+        euint64 held = _fundingSubmitted[runId] ? _unclaimed[runId] : FHE.asEuint64(0);
+        ebool alreadyFull = FHE.eq(held, total);
+        euint64 missing = FHE.select(alreadyFull, FHE.asEuint64(0), total);
+
+        FHE.allowTransient(missing, confidentialToken);
         euint64 transferred = IConfidentialToken(confidentialToken).confidentialTransferFrom(
             administrator,
             address(this),
-            externalEuint64.wrap(euint64.unwrap(total)),
-            ""
+            missing
         );
 
-        ebool fundedOk = FHE.eq(transferred, total);
+        euint64 newHeld = FHE.add(held, transferred);
+        ebool fundedOk = FHE.eq(newHeld, total);
         FHE.allowThis(fundedOk);
         FHE.allow(fundedOk, administrator);
         _fundedOk[runId] = fundedOk;
 
         // What this run really holds: the full total if funding worked, otherwise 0.
-        euint64 unclaimed = FHE.select(fundedOk, total, FHE.asEuint64(0));
-        FHE.allowThis(unclaimed);
-        FHE.allow(unclaimed, administrator);
-        _unclaimed[runId] = unclaimed;
+        FHE.allowThis(newHeld);
+        FHE.allow(newHeld, administrator);
+        _unclaimed[runId] = newHeld;
 
-        emit PayrollRunFunded(runId, fundingReference);
+        _fundingSubmitted[runId] = true;
+        _fundingReference[runId] = fundingReference;
+        emit FundingSubmitted(runId, fundingReference);
+    }
+
+    /// @notice Opens the claim window after the administrator confirmed (by decrypting `getFundedFlag`)
+    ///         that the run is fully funded. Recipients can only claim after this call.
+    function openClaims(uint256 runId) external onlyAdministrator {
+        PayrollRun storage run = _run(runId);
+        if (run.status != PayrollStatus.Approved) revert InvalidStatus();
+        if (!_fundingSubmitted[runId]) revert FundingNotSubmitted();
+
+        run.status = PayrollStatus.Funded;
+        _claimDeadline[runId] = uint64(block.timestamp) + CLAIM_WINDOW;
+        emit PayrollRunFunded(runId, _fundingReference[runId]);
     }
 
     /// @notice Transfers the recipient's encrypted payment from the payroll contract.
@@ -228,11 +249,7 @@ contract PrivatePayroll is ZamaBscConfig {
         _unclaimed[runId] = remaining;
 
         FHE.allowTransient(payout, confidentialToken);
-        IConfidentialToken(confidentialToken).confidentialTransfer(
-            msg.sender,
-            externalEuint64.wrap(euint64.unwrap(payout)),
-            ""
-        );
+        IConfidentialToken(confidentialToken).confidentialTransfer(msg.sender, payout);
 
         emit PaymentClaimed(runId, msg.sender);
 
@@ -253,26 +270,28 @@ contract PrivatePayroll is ZamaBscConfig {
 
         euint64 remaining = _unclaimed[runId];
         FHE.allowTransient(remaining, confidentialToken);
-        IConfidentialToken(confidentialToken).confidentialTransfer(
-            administrator,
-            externalEuint64.wrap(euint64.unwrap(remaining)),
-            ""
-        );
+        IConfidentialToken(confidentialToken).confidentialTransfer(administrator, remaining);
 
         emit PayrollRunExpired(runId);
     }
 
-    function cancelPayrollRun(uint256 runId) external onlyAdministrator {
+    /// @notice Cancels a run that has not opened claims. If funding was already submitted, whatever
+    ///         the run holds is returned to the administrator in the same transaction.
+    function cancelPayrollRun(uint256 runId) external onlyAdministrator nonReentrant {
         PayrollRun storage run = _run(runId);
-        if (
-            run.status == PayrollStatus.Funded ||
-            run.status == PayrollStatus.Completed ||
-            run.status == PayrollStatus.Cancelled ||
-            run.status == PayrollStatus.Expired
-        ) {
-            revert InvalidStatus();
-        }
+        if (run.status != PayrollStatus.Draft && run.status != PayrollStatus.Approved) revert InvalidStatus();
         run.status = PayrollStatus.Cancelled;
+
+        if (_fundingSubmitted[runId]) {
+            euint64 held = _unclaimed[runId];
+            euint64 zero = FHE.asEuint64(0);
+            FHE.allowThis(zero);
+            FHE.allow(zero, administrator);
+            _unclaimed[runId] = zero;
+
+            FHE.allowTransient(held, confidentialToken);
+            IConfidentialToken(confidentialToken).confidentialTransfer(administrator, held);
+        }
         emit PayrollRunCancelled(runId);
     }
 
@@ -306,6 +325,12 @@ contract PrivatePayroll is ZamaBscConfig {
     function getEncryptedUnclaimed(uint256 runId) external view returns (euint64) {
         _run(runId);
         return _unclaimed[runId];
+    }
+
+    /// @notice True once the administrator has called `fundPayrollRun` for this run (it may still be unfunded).
+    function isFundingSubmitted(uint256 runId) external view returns (bool) {
+        _run(runId);
+        return _fundingSubmitted[runId];
     }
 
     /// @notice Last timestamp at which recipients can claim. 0 until the run is funded.

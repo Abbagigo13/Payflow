@@ -109,7 +109,8 @@ The dashboard activity feed is derived from public contract events and maps only
 
 ### Settlement safety
 
-- Funding sets run status to Funded before external token call.
+- Funding keeps the run Approved. Claims open only after the administrator confirms the encrypted funded flag and calls `openClaims`; a failed funding therefore never burns the run or its recipients' claims. Cancelling a run that already pulled funds returns them to the administrator.
+- The frontend revokes the token operator approval right after funding; it also expires after one hour.
 - Claim sets claim state before external token call.
 - Both use transient ACL access scoped to the confidential token.
 - The token address is immutable and validated non-zero at construction.

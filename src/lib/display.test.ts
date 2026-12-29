@@ -146,7 +146,7 @@ describe('display helpers', () => {
   })
 
   it('maps custom contract errors to friendly messages', () => {
-    for (const name of ['NotAdministrator', 'InvalidStatus', 'ClaimWindowClosed', 'ClaimWindowOpen', 'AlreadyClaimed', 'UnknownPayment', 'DuplicateRecipient']) {
+    for (const name of ['NotAdministrator', 'InvalidStatus', 'ClaimWindowClosed', 'ClaimWindowOpen', 'AlreadyClaimed', 'UnknownPayment', 'DuplicateRecipient', 'FundingNotSubmitted']) {
       expect(mapContractError(new Error(`reverted with the following reason: ${name}()`))).toBe(CONTRACT_ERROR_MESSAGES[name])
       expect(mapContractError({ cause: { data: { errorName: name } } })).toBe(CONTRACT_ERROR_MESSAGES[name])
     }

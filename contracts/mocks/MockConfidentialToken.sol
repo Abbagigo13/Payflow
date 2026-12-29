@@ -8,12 +8,9 @@ import {ZamaBscConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 /// @dev Mirrors the parts of OpenZeppelin's ERC7984 that matter for PayFlow:
 ///      - a transfer with an insufficient balance does NOT revert, it moves 0 and returns
 ///        the amount that was actually moved;
-///      - `isOperator` returns `(bool, euint64 limit)`;
+///      - `setOperator(operator, until)` has no encrypted limit and `isOperator` returns a plain `bool`;
 ///      - ACL on the transferred amount goes to `from`, `to` and (transiently) the operator.
-///      Operator limits are not enforced by this mock (only unlimited operators are modelled).
 contract MockConfidentialToken is ZamaBscConfig {
-    bytes32 private constant UNLIMITED_OPERATOR = bytes32(type(uint256).max);
-
     mapping(address => euint64) private _balances;
     mapping(address => mapping(address => uint48)) private _operatorUntil;
 
@@ -22,26 +19,16 @@ contract MockConfidentialToken is ZamaBscConfig {
 
     error InvalidRecipient();
     error UnauthorizedSpender();
+    error UnauthorizedUseOfEncryptedAmount();
 
-    function setOperator(address operator, uint48 until, externalEuint64 limit, bytes calldata inputProof) external {
-        if (externalEuint64.unwrap(limit) != UNLIMITED_OPERATOR) {
-            euint64 limited = FHE.fromExternal(limit, inputProof);
-            FHE.allowThis(limited);
-            FHE.allow(limited, msg.sender);
-            FHE.allow(limited, operator);
-        }
+    /// @dev Same signature as OpenZeppelin ERC7984 (and the deployed cUSDCMock): no encrypted limit.
+    function setOperator(address operator, uint48 until) external {
         _operatorUntil[msg.sender][operator] = until;
         emit OperatorSet(msg.sender, operator, until);
     }
 
-    function isOperator(address holder, address spender) external view returns (bool, euint64) {
-        if (holder == spender) {
-            return (true, euint64.wrap(UNLIMITED_OPERATOR));
-        }
-        if (_operatorUntil[holder][spender] < block.timestamp) {
-            return (false, euint64.wrap(bytes32(0)));
-        }
-        return (true, euint64.wrap(UNLIMITED_OPERATOR));
+    function isOperator(address holder, address spender) public view returns (bool) {
+        return holder == spender || block.timestamp <= _operatorUntil[holder][spender];
     }
 
     function confidentialBalanceOf(address account) external view returns (euint64) {
@@ -64,7 +51,12 @@ contract MockConfidentialToken is ZamaBscConfig {
         externalEuint64 encryptedAmount,
         bytes calldata inputProof
     ) external returns (euint64) {
-        return _transfer(msg.sender, msg.sender, to, encryptedAmount, inputProof);
+        return _transfer(msg.sender, msg.sender, to, FHE.fromExternal(encryptedAmount, inputProof));
+    }
+
+    function confidentialTransfer(address to, euint64 amount) external returns (euint64) {
+        if (!FHE.isAllowed(amount, msg.sender)) revert UnauthorizedUseOfEncryptedAmount();
+        return _transfer(msg.sender, msg.sender, to, amount);
     }
 
     function confidentialTransferFrom(
@@ -73,20 +65,17 @@ contract MockConfidentialToken is ZamaBscConfig {
         externalEuint64 encryptedAmount,
         bytes calldata inputProof
     ) external returns (euint64) {
-        return _transfer(msg.sender, from, to, encryptedAmount, inputProof);
+        return _transfer(msg.sender, from, to, FHE.fromExternal(encryptedAmount, inputProof));
     }
 
-    function _transfer(
-        address operator,
-        address from,
-        address to,
-        externalEuint64 encryptedAmount,
-        bytes calldata inputProof
-    ) internal returns (euint64) {
-        if (to == address(0)) revert InvalidRecipient();
-        if (from != operator && _operatorUntil[from][operator] < block.timestamp) revert UnauthorizedSpender();
+    function confidentialTransferFrom(address from, address to, euint64 amount) external returns (euint64) {
+        if (!FHE.isAllowed(amount, msg.sender)) revert UnauthorizedUseOfEncryptedAmount();
+        return _transfer(msg.sender, from, to, amount);
+    }
 
-        euint64 requested = FHE.fromExternal(encryptedAmount, inputProof);
+    function _transfer(address operator, address from, address to, euint64 requested) internal returns (euint64) {
+        if (to == address(0)) revert InvalidRecipient();
+        if (!isOperator(from, operator)) revert UnauthorizedSpender();
 
         // Same behaviour as ERC-7984: not enough balance means "move 0", never a revert.
         ebool enough = FHE.ge(_balances[from], requested);

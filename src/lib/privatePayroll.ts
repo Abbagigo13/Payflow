@@ -20,7 +20,7 @@ export const confidentialTokenAbi = [
     name: 'isOperator',
     stateMutability: 'view',
     inputs: [{ name: 'holder', type: 'address' }, { name: 'spender', type: 'address' }],
-    outputs: [{ name: 'success', type: 'bool' }, { name: 'limit', type: 'bytes32' }],
+    outputs: [{ name: '', type: 'bool' }],
   },
   {
     type: 'function',
@@ -29,8 +29,6 @@ export const confidentialTokenAbi = [
     inputs: [
       { name: 'operator', type: 'address' },
       { name: 'until', type: 'uint48' },
-      { name: 'limit', type: 'bytes32' },
-      { name: 'inputProof', type: 'bytes' },
     ],
     outputs: [],
   },
@@ -51,6 +49,8 @@ export const privatePayrollAbi = [
   { type: 'function', name: 'addPayment', stateMutability: 'nonpayable', inputs: [{ name: 'runId', type: 'uint256' }, { name: 'recipient', type: 'address' }, { name: 'encryptedAmount', type: 'bytes32' }, { name: 'inputProof', type: 'bytes' }], outputs: [] },
   { type: 'function', name: 'approvePayrollRun', stateMutability: 'nonpayable', inputs: [{ name: 'runId', type: 'uint256' }], outputs: [] },
   { type: 'function', name: 'fundPayrollRun', stateMutability: 'nonpayable', inputs: [{ name: 'runId', type: 'uint256' }, { name: 'fundingReference', type: 'bytes32' }], outputs: [] },
+  { type: 'function', name: 'openClaims', stateMutability: 'nonpayable', inputs: [{ name: 'runId', type: 'uint256' }], outputs: [] },
+  { type: 'function', name: 'isFundingSubmitted', stateMutability: 'view', inputs: [{ name: 'runId', type: 'uint256' }], outputs: [{ name: '', type: 'bool' }] },
   { type: 'function', name: 'claim', stateMutability: 'nonpayable', inputs: [{ name: 'runId', type: 'uint256' }], outputs: [] },
   { type: 'function', name: 'cancelPayrollRun', stateMutability: 'nonpayable', inputs: [{ name: 'runId', type: 'uint256' }], outputs: [] },
   { type: 'function', name: 'reclaimUnclaimed', stateMutability: 'nonpayable', inputs: [{ name: 'runId', type: 'uint256' }], outputs: [] },
@@ -83,6 +83,7 @@ export const privatePayrollAbi = [
   { type: 'event', name: 'PayrollRunCreated', anonymous: false, inputs: [{ indexed: true, name: 'runId', type: 'uint256' }, { indexed: false, name: 'createdAt', type: 'uint64' }] },
   { type: 'event', name: 'PaymentAdded', anonymous: false, inputs: [{ indexed: true, name: 'runId', type: 'uint256' }, { indexed: true, name: 'recipient', type: 'address' }] },
   { type: 'event', name: 'PayrollRunApproved', anonymous: false, inputs: [{ indexed: true, name: 'runId', type: 'uint256' }] },
+  { type: 'event', name: 'FundingSubmitted', anonymous: false, inputs: [{ indexed: true, name: 'runId', type: 'uint256' }, { indexed: true, name: 'fundingReference', type: 'bytes32' }] },
   { type: 'event', name: 'PayrollRunFunded', anonymous: false, inputs: [{ indexed: true, name: 'runId', type: 'uint256' }, { indexed: true, name: 'fundingReference', type: 'bytes32' }] },
   { type: 'event', name: 'PaymentClaimed', anonymous: false, inputs: [{ indexed: true, name: 'runId', type: 'uint256' }, { indexed: true, name: 'recipient', type: 'address' }] },
   { type: 'event', name: 'PayrollRunCompleted', anonymous: false, inputs: [{ indexed: true, name: 'runId', type: 'uint256' }] },
@@ -90,6 +91,7 @@ export const privatePayrollAbi = [
   { type: 'event', name: 'PayrollRunExpired', anonymous: false, inputs: [{ indexed: true, name: 'runId', type: 'uint256' }] },
   { type: 'error', name: 'ClaimWindowClosed', inputs: [] },
   { type: 'error', name: 'ClaimWindowOpen', inputs: [] },
+  { type: 'error', name: 'FundingNotSubmitted', inputs: [] },
   { type: 'error', name: 'NotAdministrator', inputs: [] },
   { type: 'error', name: 'InvalidStatus', inputs: [] },
   { type: 'error', name: 'AlreadyClaimed', inputs: [] },
@@ -554,10 +556,18 @@ export async function cancelPayrollRunOnChain(params: {
   return hash
 }
 
-export type FundingProgress = 'Checking balance' | 'Approving this run (1 hour)' | 'Funding' | 'Verifying funding'
+export type FundingProgress =
+  | 'Checking balance'
+  | 'Approving this run (1 hour)'
+  | 'Funding'
+  | 'Verifying funding'
+  | 'Revoking token approval'
+  | 'Opening claims'
 
 export type FundingResult = {
+  /** Hash of the last transaction that changed the run (opening claims, or funding if claims stayed closed). */
   hash: Hash
+  /** True only when the run holds the full total and recipients can now claim. */
   funded: boolean
 }
 
@@ -566,6 +576,69 @@ function toBigIntValue(entry: { value: boolean | bigint | number | string }, lab
   throw new Error(`Unexpected ${label} value`)
 }
 
+type WriteParams = {
+  walletClient: WalletClient
+  publicClient: PublicClient
+  account: Address
+}
+
+async function sendOpenClaims(params: WriteParams & { contractAddress: Address; runId: number }): Promise<Hash> {
+  const args = [BigInt(params.runId)] as const
+  await params.publicClient.simulateContract({
+    address: params.contractAddress,
+    abi: privatePayrollAbi,
+    functionName: 'openClaims',
+    args,
+    account: params.account,
+  })
+  const gas = await bufferedGas(
+    () => params.publicClient.estimateContractGas({
+      address: params.contractAddress,
+      abi: privatePayrollAbi,
+      functionName: 'openClaims',
+      args,
+      account: params.account,
+    }),
+    GAS_FLOORS.openClaims,
+  )
+  const hash = await params.walletClient.writeContract({
+    address: params.contractAddress,
+    abi: privatePayrollAbi,
+    functionName: 'openClaims',
+    args,
+    account: params.account,
+    chain: bscTestnet,
+    gas,
+  })
+  const receipt = await params.publicClient.waitForTransactionReceipt({ hash })
+  if (receipt.status !== 'success') throw new Error('Opening claims reverted')
+  return hash
+}
+
+async function readFundedFlag(params: WriteParams & { contractAddress: Address; runId: number }): Promise<boolean> {
+  const handle = await params.publicClient.readContract({
+    address: params.contractAddress,
+    abi: privatePayrollAbi,
+    functionName: 'getFundedFlag',
+    args: [BigInt(params.runId)],
+  }) as `0x${string}`
+  const [entry] = await decryptHandles({
+    walletClient: params.walletClient,
+    publicClient: params.publicClient,
+    account: params.account,
+    requests: [{ contractAddress: params.contractAddress, handle }],
+  })
+  if (typeof entry.value !== 'boolean') throw new Error('Unexpected funding flag value')
+  return entry.value
+}
+
+/**
+ * Funds a run in up to four steps: approve the payroll contract on the token, pull the funds,
+ * revoke the approval, then (only if the encrypted "fully funded" flag decrypts to true) open claims.
+ * If funding did not go through the run stays Approved and nothing is lost, so the administrator can
+ * top up and run this again. If an earlier attempt already pulled the funds but opening claims failed,
+ * this resumes at the last step instead of charging again.
+ */
 export async function fundPayrollRunOnChain(params: {
   walletClient: WalletClient
   publicClient: PublicClient
@@ -575,9 +648,20 @@ export async function fundPayrollRunOnChain(params: {
   onProgress?: (step: FundingProgress) => void
 }): Promise<FundingResult> {
   await ensureFhevmRuntime()
-  const fhevm = createPayflowFhevmClient(params.publicClient)
+  const step = { ...params }
 
   params.onProgress?.('Checking balance')
+  const alreadySubmitted = await params.publicClient.readContract({
+    address: params.contractAddress,
+    abi: privatePayrollAbi,
+    functionName: 'isFundingSubmitted',
+    args: [BigInt(params.runId)],
+  }) as boolean
+  if (alreadySubmitted && (await readFundedFlag(step))) {
+    params.onProgress?.('Opening claims')
+    return { hash: await sendOpenClaims(step), funded: true }
+  }
+
   const tokenAddress = await params.publicClient.readContract({
     address: params.contractAddress,
     abi: privatePayrollAbi,
@@ -619,18 +703,15 @@ export async function fundPayrollRunOnChain(params: {
   }
 
   params.onProgress?.('Approving this run (1 hour)')
-  const encryptedLimit = await fhevm.encryptValue({
-    value: { type: 'uint64', value: total },
-    contractAddress: tokenAddress,
-    userAddress: params.account,
-  })
-  const until = Math.floor(Date.now() / 1000) + 60 * 60
+  // Use the chain's clock, not the browser's: a skewed local clock would make the window too short or already expired.
+  const latestBlock = await params.publicClient.getBlock()
+  const until = Number(latestBlock.timestamp) + 60 * 60
   const gas_setOperator = await bufferedGas(
     () => params.publicClient.estimateContractGas({
       address: tokenAddress,
       abi: confidentialTokenAbi,
       functionName: 'setOperator',
-      args: [params.contractAddress, until, encryptedLimit.encryptedValue as `0x${string}`, encryptedLimit.inputProof],
+      args: [params.contractAddress, until],
       account: params.account,
     }),
     GAS_FLOORS.setOperator,
@@ -639,7 +720,7 @@ export async function fundPayrollRunOnChain(params: {
     address: tokenAddress,
     abi: confidentialTokenAbi,
     functionName: 'setOperator',
-    args: [params.contractAddress, until, encryptedLimit.encryptedValue as `0x${string}`, encryptedLimit.inputProof],
+    args: [params.contractAddress, until],
     account: params.account,
     chain: bscTestnet,
     gas: gas_setOperator,
@@ -678,22 +759,30 @@ export async function fundPayrollRunOnChain(params: {
   const receipt = await params.publicClient.waitForTransactionReceipt({ hash })
   if (receipt.status !== 'success') throw new Error('Funding transaction reverted')
 
-  params.onProgress?.('Verifying funding')
-  const fundedFlagHandle = await params.publicClient.readContract({
-    address: params.contractAddress,
-    abi: privatePayrollAbi,
-    functionName: 'getFundedFlag',
-    args: [BigInt(params.runId)],
-  }) as `0x${string}`
-  const [fundedEntry] = await decryptHandles({
-    walletClient: params.walletClient,
-    publicClient: params.publicClient,
-    account: params.account,
-    requests: [{ contractAddress: params.contractAddress, handle: fundedFlagHandle }],
-  })
-  if (typeof fundedEntry.value !== 'boolean') throw new Error('Unexpected funding flag value')
+  // The payroll contract no longer needs spending rights. Best effort: the approval expires after an hour anyway,
+  // so a rejected or failed revoke must not stop the run from being funded.
+  params.onProgress?.('Revoking token approval')
+  try {
+    const revokeHash = await params.walletClient.writeContract({
+      address: tokenAddress,
+      abi: confidentialTokenAbi,
+      functionName: 'setOperator',
+      args: [params.contractAddress, 0],
+      account: params.account,
+      chain: bscTestnet,
+      gas: GAS_FLOORS.setOperator,
+    })
+    await params.publicClient.waitForTransactionReceipt({ hash: revokeHash })
+  } catch (error) {
+    console.warn('[PayFlow] could not revoke the token approval; it expires after 1 hour', error)
+  }
 
-  return { hash, funded: fundedEntry.value }
+  params.onProgress?.('Verifying funding')
+  const funded = await readFundedFlag(step)
+  if (!funded) return { hash, funded: false }
+
+  params.onProgress?.('Opening claims')
+  return { hash: await sendOpenClaims(step), funded: true }
 }
 
 export async function claimPaymentOnChain(params: {

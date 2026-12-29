@@ -408,11 +408,11 @@ function AppShell() {
           onProgress: (step) => setFundingStep(step),
         })
         if (!result.funded) {
-          showToast('Funding did not fully go through. Recipients would receive 0.', 'error', result.hash)
+          showToast('Funding did not fully go through. The run is still Approved and nothing was lost. Top up your balance and fund again.', 'error', result.hash)
         } else {
           showToast('Payroll run funded on-chain', 'success', result.hash)
+          setActiveRun((current) => current && current.id === id ? { ...current, status: 'Funded' } : current)
         }
-        setActiveRun((current) => current && current.id === id ? { ...current, status: 'Funded' } : current)
         setRefreshKey((key) => key + 1)
       } catch (error) {
         const friendly = mapContractError(error)

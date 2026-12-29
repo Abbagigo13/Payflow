@@ -171,7 +171,7 @@ sequenceDiagram
   W->>P: addPayment(runId, recipient, handle, proof)
   P->>P: store euint64, update encrypted total, grant ACL
   A->>W: approvePayrollRun(runId)
-  A->>W: setOperator(payroll, until, unlimited) if needed
+  A->>W: setOperator(payroll, until)
   W->>T: setOperator(...)
   A->>W: fundPayrollRun(runId, fundingRef)
   W->>P: fundPayrollRun(...)
@@ -235,7 +235,8 @@ Inherits `ZamaBscConfig` for BNB/Zama FHEVM configuration.
 | `createPayrollRun()` | administrator | Creates a new Draft run and emits `PayrollRunCreated`. |
 | `addPayment(runId, recipient, encryptedAmount, inputProof)` | administrator, Draft only | Converts external encrypted input with `FHE.fromExternal`, grants ACL to contract/recipient/admin, updates encrypted run total, stores payment, rejects zero address and duplicates. |
 | `approvePayrollRun(runId)` | administrator, Draft with recipients | Moves to Approved and locks payment changes. |
-| `fundPayrollRun(runId, fundingReference)` | administrator, Approved only | Sets Funded, grants transient token access to encrypted total, calls `confidentialTransferFrom(admin, contract, total, "")`, emits `PayrollRunFunded`. |
+| `fundPayrollRun(runId, fundingReference)` | administrator, Approved only | Pulls only the still-missing part of the encrypted total via `confidentialTransferFrom(admin, contract, amount)`, stores the encrypted funded flag, emits `FundingSubmitted`. Status stays Approved; repeat calls never double-charge. |
+| `openClaims(runId)` | administrator, Approved and funding submitted | Sets Funded, starts the claim window, emits `PayrollRunFunded`. The app calls it only when the funded flag decrypts to true. |
 | `claim(runId)` | recipient, Funded only | Rejects unknown/already claimed payment; marks claimed and increments count before external call; grants transient access and calls `confidentialTransfer(recipient, amount, "")`; emits `PaymentClaimed`; completes run when all claimed. |
 | `cancelPayrollRun(runId)` | administrator, Draft/Approved only | Moves to Cancelled and emits `PayrollRunCancelled`. |
 | `getPayrollRun(runId)` | view | Returns public run metadata. |
@@ -269,7 +270,8 @@ stateDiagram-v2
   [*] --> Draft: createPayrollRun
   Draft --> Approved: approvePayrollRun (recipients > 0)
   Draft --> Cancelled: cancelPayrollRun
-  Approved --> Funded: fundPayrollRun (token transferFrom)
+  Approved --> Approved: fundPayrollRun (token transferFrom, may be retried)
+  Approved --> Funded: openClaims (after funded flag is true)
   Approved --> Cancelled: cancelPayrollRun
   Funded --> Completed: all recipients claimed
   Funded --> Funded: partial claim

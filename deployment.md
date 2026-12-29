@@ -96,8 +96,8 @@ Before deploying payroll:
    - `confidentialTransferFrom(address from, address to, externalEuint64 encryptedAmount, bytes inputProof)`
    - `confidentialTransfer(address to, externalEuint64 encryptedAmount, bytes inputProof)`
    - `isOperator(address holder, address spender)`
-   - `setOperator(address operator, uint48 until, externalEuint64 limit, bytes inputProof)`
-3. Confirm how existing encrypted handles are passed (empty input proof) and how unlimited operator limits are represented.
+   - `setOperator(address operator, uint48 until)`
+3. Confirm how existing encrypted handles are passed (empty input proof).
 4. Update `IConfidentialToken.sol` and tests if the real token interface differs from the local mock.
 
 ### 2. Deploy `PrivatePayroll`
@@ -174,7 +174,7 @@ Smoke test checklist:
 
 ## Funding and operator authorization
 
-`fundPayrollRun` calls `confidentialTransferFrom(administrator, payroll, total, "")`.
+`fundPayrollRun` calls `confidentialTransferFrom(administrator, payroll, total)` (the overload that takes an existing encrypted handle, no input proof). The run stays `Approved` until the administrator calls `openClaims`, which the app does automatically once the encrypted funded flag decrypts to true.
 
 For that to succeed:
 
@@ -184,8 +184,8 @@ For that to succeed:
 The frontend handles this automatically:
 
 1. Reads `isOperator(administrator, payroll)`.
-2. If false, submits `setOperator(payroll, now + 30 days, ~bytes32(0), "0x")`.
-3. Submits `fundPayrollRun`.
+2. If false, submits `setOperator(payroll, chainTime + 1 hour)`.
+3. Submits `fundPayrollRun`, revokes the token approval (`setOperator(payroll, 0)`), decrypts the funded flag, and submits `openClaims` only if it is true. If the balance was too low nothing is lost: the run stays Approved, so top up and fund again.
 
 If you are funding manually with another tool, submit `setOperator` first.
 

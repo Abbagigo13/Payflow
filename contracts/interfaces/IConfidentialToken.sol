@@ -16,4 +16,10 @@ interface IConfidentialToken {
         externalEuint64 encryptedAmount,
         bytes calldata inputProof
     ) external returns (euint64);
+
+    /// @dev Transfers an existing encrypted amount. The caller must already be allowed by the ACL for `amount`.
+    function confidentialTransferFrom(address from, address to, euint64 amount) external returns (euint64);
+
+    /// @dev Transfers an existing encrypted amount. The caller must already be allowed by the ACL for `amount`.
+    function confidentialTransfer(address to, euint64 amount) external returns (euint64);
 }

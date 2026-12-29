@@ -175,10 +175,10 @@ Calls `cancelPayrollRun(runId)`. Requires Draft or Approved.
 
 1. Reads `confidentialToken()` from `PrivatePayroll`.
 2. Reads `isOperator(account, payrollAddress)` on the token.
-3. If not an operator, submits `setOperator(payrollAddress, until, MAX_BYTES32, '0x')`.
+3. If not an operator, submits `setOperator(payrollAddress, until)`.
    - `until` is 30 days from now.
    - `MAX_BYTES32` is the ERC-7984 unlimited operator sentinel (`~bytes32(0)`).
-4. Submits `fundPayrollRun(runId, keccak256("payflow-funding:<runId>:<timestamp>"))`.
+4. Submits `fundPayrollRun(runId, keccak256("payflow-funding:<runId>:<timestamp>"))`, revokes the token approval, decrypts the funded flag, and submits `openClaims` if it is true.
 
 The contract then pulls the encrypted run total from the administrator into the contract via `confidentialTransferFrom`.
 

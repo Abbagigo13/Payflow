@@ -35,13 +35,26 @@ export async function createNonce(address: string): Promise<{ nonce: string; mes
   const normalized = normalizeAddress(address)
   const nonce = crypto.randomBytes(16).toString('hex')
   const expiresAt = new Date(Date.now() + NONCE_TTL_MS)
+  // Only replace a nonce that has already expired. Anyone can ask for a nonce for any address, so replacing a
+  // live one would let a third party keep cancelling that wallet's pending sign-in.
   await query(
     `INSERT INTO auth_nonces (wallet_address, nonce, expires_at)
      VALUES ($1, $2, $3)
-     ON CONFLICT (wallet_address) DO UPDATE SET nonce = EXCLUDED.nonce, expires_at = EXCLUDED.expires_at, created_at = now()`,
+     ON CONFLICT (wallet_address) DO UPDATE SET nonce = EXCLUDED.nonce, expires_at = EXCLUDED.expires_at, created_at = now()
+     WHERE auth_nonces.expires_at <= now()`,
     [normalized, nonce, expiresAt.toISOString()],
   )
-  return { nonce, message: signInMessage(normalized, nonce), expiresAt: expiresAt.toISOString() }
+  const current = await query<{ nonce: string; expires_at: Date }>(
+    'SELECT nonce, expires_at FROM auth_nonces WHERE wallet_address = $1',
+    [normalized],
+  )
+  const row = current.rows[0]
+  if (!row) throw new Error('Could not create a sign-in nonce')
+  return {
+    nonce: row.nonce,
+    message: signInMessage(normalized, row.nonce),
+    expiresAt: new Date(row.expires_at).toISOString(),
+  }
 }
 
 export async function verifySignIn(address: string, signature: string): Promise<{ token: string; address: string; expiresAt: string }> {

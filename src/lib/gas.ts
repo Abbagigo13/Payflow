@@ -12,10 +12,12 @@ export const GAS_CEILING = 15_000_000n
 export const GAS_FLOORS = {
   createPayrollRun: 250_000n,
   approvePayrollRun: 250_000n,
-  cancelPayrollRun: 250_000n,
+  // A cancelled run that already pulled funds also returns them to the administrator.
+  cancelPayrollRun: 3_000_000n,
   setOperator: 1_500_000n,
   addPayment: 3_000_000n,
   fundPayrollRun: 6_000_000n,
+  openClaims: 250_000n,
   claim: 6_000_000n,
   reclaimUnclaimed: 6_000_000n,
   mint: 300_000n,
