@@ -7,10 +7,12 @@ import {
   type WalletClient,
 } from 'viem'
 import { bscTestnet } from 'viem/chains'
-import { createFhevmClient, initFhevmRuntime, setFhevmRuntimeConfig } from '@fhevm/sdk/viem'
-import { bscTestnet as fhevmBscTestnet } from '@fhevm/sdk/chains'
+import { initFhevmRuntime, setFhevmRuntimeConfig } from '@fhevm/sdk/viem'
 import { signDecryptionPermit } from '@fhevm/sdk/actions/chain'
 import { shortAddress } from './chain'
+import { bufferedGas, GAS_FLOORS } from './gas'
+import { createPayflowFhevmClient, DECRYPTION_PERMIT_SECONDS } from './fhevmClient'
+import { isZeroHandle, NO_TOKEN_BALANCE_MESSAGE } from './testTokens'
 
 export const confidentialTokenAbi = [
   {
@@ -404,6 +406,16 @@ export async function createPayrollRunOnChain(params: {
     args: [],
     account: params.account,
   })
+  const gas_createPayrollRun = await bufferedGas(
+    () => params.publicClient.estimateContractGas({
+      address: params.contractAddress,
+      abi: privatePayrollAbi,
+      functionName: 'createPayrollRun',
+      args: [],
+      account: params.account,
+    }),
+    GAS_FLOORS.createPayrollRun,
+  )
   const hash = await params.walletClient.writeContract({
     address: params.contractAddress,
     abi: privatePayrollAbi,
@@ -411,6 +423,7 @@ export async function createPayrollRunOnChain(params: {
     args: [],
     account: params.account,
     chain: bscTestnet,
+    gas: gas_createPayrollRun,
   })
   const receipt = await params.publicClient.waitForTransactionReceipt({ hash })
   if (receipt.status !== 'success') throw new Error('Create payroll run transaction reverted')
@@ -427,10 +440,7 @@ export async function addPaymentOnChain(params: {
   account: Address
 }): Promise<Hash> {
   await ensureFhevmRuntime()
-  const fhevm = createFhevmClient({
-    publicClient: params.publicClient,
-    chain: fhevmBscTestnet,
-  })
+  const fhevm = createPayflowFhevmClient(params.publicClient)
   const encrypted = await fhevm.encryptValue({
     value: { type: 'uint64', value: params.amount },
     contractAddress: params.contractAddress,
@@ -444,6 +454,16 @@ export async function addPaymentOnChain(params: {
     args: addArgs,
     account: params.account,
   })
+  const gas_addPayment = await bufferedGas(
+    () => params.publicClient.estimateContractGas({
+      address: params.contractAddress,
+      abi: privatePayrollAbi,
+      functionName: 'addPayment',
+      args: addArgs,
+      account: params.account,
+    }),
+    GAS_FLOORS.addPayment,
+  )
   const hash = await params.walletClient.writeContract({
     address: params.contractAddress,
     abi: privatePayrollAbi,
@@ -451,6 +471,7 @@ export async function addPaymentOnChain(params: {
     args: addArgs,
     account: params.account,
     chain: bscTestnet,
+    gas: gas_addPayment,
   })
   const receipt = await params.publicClient.waitForTransactionReceipt({ hash })
   if (receipt.status !== 'success') throw new Error('Add payment transaction reverted')
@@ -471,6 +492,16 @@ export async function approvePayrollRunOnChain(params: {
     args: [BigInt(params.runId)],
     account: params.account,
   })
+  const gas_approvePayrollRun = await bufferedGas(
+    () => params.publicClient.estimateContractGas({
+      address: params.contractAddress,
+      abi: privatePayrollAbi,
+      functionName: 'approvePayrollRun',
+      args: [BigInt(params.runId)],
+      account: params.account,
+    }),
+    GAS_FLOORS.approvePayrollRun,
+  )
   const hash = await params.walletClient.writeContract({
     address: params.contractAddress,
     abi: privatePayrollAbi,
@@ -478,6 +509,7 @@ export async function approvePayrollRunOnChain(params: {
     args: [BigInt(params.runId)],
     account: params.account,
     chain: bscTestnet,
+    gas: gas_approvePayrollRun,
   })
   const receipt = await params.publicClient.waitForTransactionReceipt({ hash })
   if (receipt.status !== 'success') throw new Error('Approve payroll run transaction reverted')
@@ -498,6 +530,16 @@ export async function cancelPayrollRunOnChain(params: {
     args: [BigInt(params.runId)],
     account: params.account,
   })
+  const gas_cancelPayrollRun = await bufferedGas(
+    () => params.publicClient.estimateContractGas({
+      address: params.contractAddress,
+      abi: privatePayrollAbi,
+      functionName: 'cancelPayrollRun',
+      args: [BigInt(params.runId)],
+      account: params.account,
+    }),
+    GAS_FLOORS.cancelPayrollRun,
+  )
   const hash = await params.walletClient.writeContract({
     address: params.contractAddress,
     abi: privatePayrollAbi,
@@ -505,6 +547,7 @@ export async function cancelPayrollRunOnChain(params: {
     args: [BigInt(params.runId)],
     account: params.account,
     chain: bscTestnet,
+    gas: gas_cancelPayrollRun,
   })
   const receipt = await params.publicClient.waitForTransactionReceipt({ hash })
   if (receipt.status !== 'success') throw new Error('Cancel payroll run transaction reverted')
@@ -532,10 +575,7 @@ export async function fundPayrollRunOnChain(params: {
   onProgress?: (step: FundingProgress) => void
 }): Promise<FundingResult> {
   await ensureFhevmRuntime()
-  const fhevm = createFhevmClient({
-    publicClient: params.publicClient,
-    chain: fhevmBscTestnet,
-  })
+  const fhevm = createPayflowFhevmClient(params.publicClient)
 
   params.onProgress?.('Checking balance')
   const tokenAddress = await params.publicClient.readContract({
@@ -559,6 +599,10 @@ export async function fundPayrollRunOnChain(params: {
     }) as Promise<`0x${string}`>,
   ])
 
+  if (isZeroHandle(balanceHandle)) {
+    throw new Error(NO_TOKEN_BALANCE_MESSAGE)
+  }
+
   const [totalEntry, balanceEntry] = await decryptHandles({
     walletClient: params.walletClient,
     publicClient: params.publicClient,
@@ -581,6 +625,16 @@ export async function fundPayrollRunOnChain(params: {
     userAddress: params.account,
   })
   const until = Math.floor(Date.now() / 1000) + 60 * 60
+  const gas_setOperator = await bufferedGas(
+    () => params.publicClient.estimateContractGas({
+      address: tokenAddress,
+      abi: confidentialTokenAbi,
+      functionName: 'setOperator',
+      args: [params.contractAddress, until, encryptedLimit.encryptedValue as `0x${string}`, encryptedLimit.inputProof],
+      account: params.account,
+    }),
+    GAS_FLOORS.setOperator,
+  )
   const operatorHash = await params.walletClient.writeContract({
     address: tokenAddress,
     abi: confidentialTokenAbi,
@@ -588,6 +642,7 @@ export async function fundPayrollRunOnChain(params: {
     args: [params.contractAddress, until, encryptedLimit.encryptedValue as `0x${string}`, encryptedLimit.inputProof],
     account: params.account,
     chain: bscTestnet,
+    gas: gas_setOperator,
   })
   const operatorReceipt = await params.publicClient.waitForTransactionReceipt({ hash: operatorHash })
   if (operatorReceipt.status !== 'success') throw new Error('Token operator authorization reverted')
@@ -601,6 +656,16 @@ export async function fundPayrollRunOnChain(params: {
     args: [BigInt(params.runId), fundingReference],
     account: params.account,
   })
+  const gas_fundPayrollRun = await bufferedGas(
+    () => params.publicClient.estimateContractGas({
+      address: params.contractAddress,
+      abi: privatePayrollAbi,
+      functionName: 'fundPayrollRun',
+      args: [BigInt(params.runId), fundingReference],
+      account: params.account,
+    }),
+    GAS_FLOORS.fundPayrollRun,
+  )
   const hash = await params.walletClient.writeContract({
     address: params.contractAddress,
     abi: privatePayrollAbi,
@@ -608,6 +673,7 @@ export async function fundPayrollRunOnChain(params: {
     args: [BigInt(params.runId), fundingReference],
     account: params.account,
     chain: bscTestnet,
+    gas: gas_fundPayrollRun,
   })
   const receipt = await params.publicClient.waitForTransactionReceipt({ hash })
   if (receipt.status !== 'success') throw new Error('Funding transaction reverted')
@@ -644,6 +710,16 @@ export async function claimPaymentOnChain(params: {
     args: [BigInt(params.runId)],
     account: params.account,
   })
+  const gas_claim = await bufferedGas(
+    () => params.publicClient.estimateContractGas({
+      address: params.contractAddress,
+      abi: privatePayrollAbi,
+      functionName: 'claim',
+      args: [BigInt(params.runId)],
+      account: params.account,
+    }),
+    GAS_FLOORS.claim,
+  )
   const hash = await params.walletClient.writeContract({
     address: params.contractAddress,
     abi: privatePayrollAbi,
@@ -651,6 +727,7 @@ export async function claimPaymentOnChain(params: {
     args: [BigInt(params.runId)],
     account: params.account,
     chain: bscTestnet,
+    gas: gas_claim,
   })
   const receipt = await params.publicClient.waitForTransactionReceipt({ hash })
   if (receipt.status !== 'success') throw new Error('Claim transaction reverted')
@@ -671,6 +748,16 @@ export async function reclaimUnclaimedOnChain(params: {
     args: [BigInt(params.runId)],
     account: params.account,
   })
+  const gas_reclaimUnclaimed = await bufferedGas(
+    () => params.publicClient.estimateContractGas({
+      address: params.contractAddress,
+      abi: privatePayrollAbi,
+      functionName: 'reclaimUnclaimed',
+      args: [BigInt(params.runId)],
+      account: params.account,
+    }),
+    GAS_FLOORS.reclaimUnclaimed,
+  )
   const hash = await params.walletClient.writeContract({
     address: params.contractAddress,
     abi: privatePayrollAbi,
@@ -678,6 +765,7 @@ export async function reclaimUnclaimedOnChain(params: {
     args: [BigInt(params.runId)],
     account: params.account,
     chain: bscTestnet,
+    gas: gas_reclaimUnclaimed,
   })
   const receipt = await params.publicClient.waitForTransactionReceipt({ hash })
   if (receipt.status !== 'success') throw new Error('Reclaim transaction reverted')
@@ -708,16 +796,13 @@ async function decryptHandles(params: {
   requests: Array<{ contractAddress: Address; handle: `0x${string}` }>
 }): Promise<DecryptedEntry[]> {
   await ensureFhevmRuntime()
-  const fhevm = createFhevmClient({
-    publicClient: params.publicClient,
-    chain: fhevmBscTestnet,
-  })
+  const fhevm = createPayflowFhevmClient(params.publicClient)
   const transportKeyPair = await fhevm.generateTransportKeyPair()
   const contractAddresses = [...new Set(params.requests.map((request) => request.contractAddress))]
   const signedPermit = await signDecryptionPermit(fhevm, {
     contractAddresses,
     startTimestamp: Math.floor(Date.now() / 1000),
-    durationSeconds: 600,
+    durationSeconds: DECRYPTION_PERMIT_SECONDS,
     signerAddress: params.account,
     signer: params.walletClient,
     transportKeyPair,

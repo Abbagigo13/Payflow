@@ -104,8 +104,8 @@ describe('display helpers', () => {
   })
 
   it('formats token amounts with six decimals', () => {
-    expect(formatTokenAmount(2_400_000_000n)).toBe('2,400.00 cUSDT')
-    expect(formatTokenAmount(0n)).toBe('0.00 cUSDT')
+    expect(formatTokenAmount(2_400_000_000n)).toBe('2,400.00 cUSDCMock')
+    expect(formatTokenAmount(0n)).toBe('0.00 cUSDCMock')
   })
 
   it('formats and checks claim deadlines', () => {

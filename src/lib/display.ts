@@ -93,7 +93,7 @@ export function mapOnChainActivity(activity: OnChainActivity): ActivityItem {
 }
 
 export function formatTokenAmount(value: bigint): string {
-  return `${Number(formatUnits(value, 6)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} cUSDT`
+  return `${Number(formatUnits(value, 6)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} cUSDCMock`
 }
 
 export function errorMessage(error: unknown): string {
