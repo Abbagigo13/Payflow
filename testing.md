@@ -139,7 +139,7 @@ Current result: 73 tests passing across 12 files (including server validation he
 
 - `e2e/responsive.spec.ts` checks `/`, `/docs`, `/app`, `/verify`, `/privacy`, `/terms` and `/workspace` at 360, 390, 768, 1024 and 1440 px wide: no horizontal overflow, a menu button at 1024 px and below, and the footer text. Screenshots go to `test-results/responsive/` (not committed). It runs once, on desktop Chromium.
 
-Current result: 41 tests passing (6 smoke tests on two projects, plus 35 responsive checks); the responsive spec is skipped on the mobile project by design.
+Current result: 43 tests passing (6 smoke tests on two projects, 2 sidebar navigation tests, 35 responsive checks); the responsive and navigation specs are skipped on the mobile project by design.
 
 ## Frontend manual QA checklist
 
