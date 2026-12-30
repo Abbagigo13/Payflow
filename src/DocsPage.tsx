@@ -91,6 +91,7 @@ function DocsPage() {
   const [mobileMenu, setMobileMenu] = useState(false)
   const [activeSection, setActiveSection] = useState('overview')
   const [openFaq, setOpenFaq] = useState<number | null>(0)
+  const [tocOpen, setTocOpen] = useState(false)
 
   useEffect(() => {
     const hash = window.location.hash.replace('#', '')
@@ -120,6 +121,7 @@ function DocsPage() {
   const navigateToSection = (event: MouseEvent<HTMLAnchorElement>, id: string) => {
     event.preventDefault()
     setActiveSection(id)
+    setTocOpen(false)
     window.history.replaceState(null, '', id === 'overview' ? '/docs' : `/docs#${id}`)
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
@@ -134,6 +136,7 @@ function DocsPage() {
             <a href="/docs#features" className={activeSection === 'features' ? 'dp-nav-active' : ''} onClick={() => setMobileMenu(false)}>Features</a>
             <a href="/docs#architecture" className={activeSection === 'architecture' ? 'dp-nav-active' : ''} onClick={() => setMobileMenu(false)}>Architecture</a>
             <a href="/docs#faq" className={activeSection === 'faq' ? 'dp-nav-active' : ''} onClick={() => setMobileMenu(false)}>FAQ</a>
+            <a href="/verify" onClick={() => setMobileMenu(false)}>Verify</a>
             <a href="/docs" className="dp-nav-active">Docs</a>
           </nav>
           <div className="lp-header-actions">
@@ -145,9 +148,12 @@ function DocsPage() {
       </header>
 
       <div className="dp-shell">
-        <aside className="dp-sidebar" aria-label="On this page">
+        <aside className={`dp-sidebar ${tocOpen ? 'dp-sidebar-open' : ''}`} aria-label="On this page">
+          <button type="button" className="dp-toc-toggle" aria-expanded={tocOpen} aria-controls="dp-toc-nav" onClick={() => setTocOpen(!tocOpen)}>
+            <span>On this page</span><ChevronDown size={16} />
+          </button>
           <span className="dp-sidebar-label">On this page</span>
-          <nav>
+          <nav id="dp-toc-nav">
             {sections.map((section) => (
               <a
                 key={section.id}

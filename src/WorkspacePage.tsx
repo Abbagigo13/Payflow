@@ -8,6 +8,7 @@ import {
   FileText,
   LoaderCircle,
   LogOut,
+  Menu,
   RefreshCw,
   ShieldCheck,
   UsersRound,
@@ -119,6 +120,7 @@ async function buildPublicSummary(): Promise<Record<string, unknown>> {
 }
 
 function WorkspacePage() {
+  const [menuOpen, setMenuOpen] = useState(false)
   const [walletAddress, setWalletAddress] = useState<string | null>(null)
   const [walletClient, setWalletClient] = useState<WalletClient | null>(null)
   const [walletModalOpen, setWalletModalOpen] = useState(false)
@@ -567,15 +569,17 @@ function WorkspacePage() {
             <span className="lp-brand-mark" aria-hidden="true"><span /></span>
             <span className="lp-brand-name">PayFlow <em>Private</em></span>
           </a>
-          <nav className="lp-nav">
-            <a href="/">Home</a>
-            <a href="/docs">Docs</a>
-            <a href="/app">Dashboard</a>
-            <a href="/workspace" className="dp-nav-active">Workspace</a>
+          <nav className={`lp-nav ${menuOpen ? 'lp-nav-open' : ''}`}>
+            <a href="/" onClick={() => setMenuOpen(false)}>Home</a>
+            <a href="/docs" onClick={() => setMenuOpen(false)}>Docs</a>
+            <a href="/verify" onClick={() => setMenuOpen(false)}>Verify</a>
+            <a href="/app" onClick={() => setMenuOpen(false)}>Dashboard</a>
+            <a href="/workspace" className="dp-nav-active" onClick={() => setMenuOpen(false)}>Workspace</a>
           </nav>
           <div className="lp-header-actions">
             <a className="lp-header-link" href="/app">Open app <ArrowUpRight size={14} /></a>
             {token ? <button className="lp-btn lp-btn-outline lp-btn-small" onClick={() => { void signOut() }}><LogOut size={14} /> Sign out</button> : <button className="lp-btn lp-btn-accent lp-btn-small" onClick={() => { void connectWallet() }}><WalletCards size={14} /> Connect wallet</button>}
+                      <button className="lp-menu-button" aria-label="Toggle menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X size={20} /> : <Menu size={20} />}</button>
           </div>
         </div>
       </header>

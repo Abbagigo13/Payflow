@@ -13,6 +13,8 @@ test('landing overview navigates to the documentation page', async ({ page }) =>
 test('docs sidebar switches to how it works', async ({ page }) => {
   await page.goto('/docs')
   await expect(page.getByRole('heading', { name: 'Confidential payroll, verifiable onchain.' })).toBeVisible()
+  const tocToggle = page.locator('.dp-toc-toggle')
+  if (await tocToggle.isVisible()) await tocToggle.click()
   await page.locator('.dp-sidebar').getByRole('link', { name: 'How it works', exact: true }).click()
   await expect(page).toHaveURL(/\/docs#how-it-works$/)
   await expect(page.getByRole('heading', { name: 'A private payment path in four moves.' })).toBeVisible()
