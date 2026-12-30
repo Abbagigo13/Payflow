@@ -12,6 +12,7 @@ import { signDecryptionPermit } from '@fhevm/sdk/actions/chain'
 import { shortAddress } from './chain'
 import { bufferedGas, GAS_FLOORS } from './gas'
 import { eventLabel } from './eventLabels'
+import { isNetworkUnreachable } from './network'
 import { createPayflowFhevmClient, DECRYPTION_PERMIT_SECONDS } from './fhevmClient'
 import { isZeroHandle, NO_TOKEN_BALANCE_MESSAGE } from './testTokens'
 
@@ -263,7 +264,7 @@ const ACTIVITY_WINDOW_BLOCKS = 2000n
 const ACTIVITY_MAX_WINDOWS = 40
 const ACTIVITY_MAX_EVENTS = 25
 const RPC_CONCURRENCY = 4
-const RPC_RETRIES = 3
+const RPC_RETRIES = 2
 const RPC_RETRY_DELAY_MS = 300
 
 type ActivityLog = {
@@ -281,6 +282,8 @@ export async function withRetry<T>(fn: () => Promise<T>, retries = RPC_RETRIES):
       return await fn()
     } catch (error) {
       lastError = error
+      // No internet or DNS: retrying only multiplies the failed requests.
+      if (isNetworkUnreachable(error)) throw error
       if (attempt < retries) {
         await new Promise<void>((resolve) => setTimeout(resolve, RPC_RETRY_DELAY_MS * (attempt + 1)))
       }

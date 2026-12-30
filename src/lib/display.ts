@@ -1,3 +1,4 @@
+import { isNetworkUnreachable, NETWORK_UNREACHABLE_MESSAGE } from './network'
 import { formatUnits, type Address } from 'viem'
 import type { OnChainActivity, OnChainPayrollRun, OnChainRecipientPayment } from './privatePayroll'
 
@@ -97,6 +98,7 @@ export function formatTokenAmount(value: bigint): string {
 }
 
 export function errorMessage(error: unknown): string {
+  if (isNetworkUnreachable(error)) return NETWORK_UNREACHABLE_MESSAGE
   if (error instanceof Error) {
     const shortMessage = (error as { shortMessage?: string }).shortMessage
     return shortMessage || error.message.split('\n')[0]

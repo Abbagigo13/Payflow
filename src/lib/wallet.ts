@@ -86,9 +86,11 @@ let activeWalletId: WalletId | undefined
 export function createPayflowPublicClient(): PublicClient {
   return createPublicClient({
     chain: bscTestnet,
+    // Each endpoint is tried once per round, then the whole list once more. Retrying inside every endpoint as well
+    // multiplied one failed read into hundreds of requests when the network was down.
     transport: fallback(
-      payflowRpcUrls.map((url) => http(url, { retryCount: 2 } as { retryCount?: number })),
-      { retryCount: 2 },
+      payflowRpcUrls.map((url) => http(url, { retryCount: 0, timeout: 10_000 })),
+      { retryCount: 1 },
     ),
   })
 }
