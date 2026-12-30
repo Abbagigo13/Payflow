@@ -24,6 +24,7 @@ import {
   X,
   Zap,
 } from 'lucide-react'
+import { SiteFooter } from './SiteFooter'
 
 const heroBars = [18, 26, 22, 34, 30, 44, 38, 56, 48, 64, 54, 72, 60, 84, 68, 92, 76, 88, 70, 96, 78, 86, 66, 90, 72, 82, 62, 74, 56, 68, 50, 60, 44, 54, 38, 46]
 
@@ -173,6 +174,7 @@ function LandingPage() {
             <a href="#features" onClick={() => setMobileMenu(false)}>Features</a>
             <a href="#architecture" onClick={() => setMobileMenu(false)}>Architecture</a>
             <a href="/docs" onClick={() => setMobileMenu(false)}>Docs</a>
+            <a href="/verify" onClick={() => setMobileMenu(false)}>Verify</a>
             <a href="#getting-started" onClick={() => setMobileMenu(false)}>Getting started</a>
             <a className="lp-nav-cta" href="/app" onClick={() => setMobileMenu(false)}>Launch app <ArrowRight size={14} /></a>
           </nav>
@@ -456,22 +458,7 @@ function LandingPage() {
         </section>
       </main>
 
-      <footer className="lp-footer">
-        <div className="lp-footer-inner">
-          <div className="lp-footer-brand"><BrandMark /><p>Private payroll for onchain teams.</p></div>
-          <div className="lp-footer-links">
-            <a href="#how-it-works">How it works</a>
-            <a href="#features">Features</a>
-            <a href="#use-cases">Use cases</a>
-            <a href="#architecture">Architecture</a>
-            <a href="#security">Security</a>
-            <a href="/docs">Documentation</a>
-            <a href="/workspace">Workspace</a>
-            <a href="/app">Open app</a>
-          </div>
-          <div className="lp-footer-meta"><span><span className="lp-live-dot" /> BNB testnet</span><span>Built with Zama</span></div>
-        </div>
-      </footer>
+      <SiteFooter />
     </div>
   )
 }

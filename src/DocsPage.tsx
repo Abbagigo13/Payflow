@@ -16,6 +16,7 @@ import {
   WalletCards,
   X,
 } from 'lucide-react'
+import { SiteFooter } from './SiteFooter'
 
 type DocSection = {
   id: string
@@ -372,6 +373,7 @@ function DocsPage() {
           </div>
         </main>
       </div>
+      <SiteFooter />
     </div>
   )
 }

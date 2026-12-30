@@ -159,7 +159,7 @@ Flow:
    ```
 4. Call `addPayment(runId, recipient, encrypted.encryptedValue, encrypted.inputProof)`.
 
-The frontend parses the amount input as 6-decimal cUSDT using `parseUnits(value, 6)`.
+The frontend parses the amount input as 6-decimal cUSDCMock using `parseUnits(value, 6)`.
 
 ### Approve run
 
@@ -223,7 +223,7 @@ Notes:
 - `recipient` is the payment handle owner to fetch.
 - `account` is the signer/authorized decryptor (recipient self-reveal, or administrator reveal).
 - The runtime is initialized once lazily with `wasmAssetLoadMode: 'embedded-base64'`.
-- Amounts are formatted with `formatUnits(value, 6)` and `cUSDT`.
+- Amounts are formatted with `formatUnits(value, 6)` and `cUSDCMock`.
 
 If the connected wallet is not in the contract ACL, decryption fails and the UI shows an inline error.
 

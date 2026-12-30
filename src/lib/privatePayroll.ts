@@ -11,6 +11,7 @@ import { initFhevmRuntime, setFhevmRuntimeConfig } from '@fhevm/sdk/viem'
 import { signDecryptionPermit } from '@fhevm/sdk/actions/chain'
 import { shortAddress } from './chain'
 import { bufferedGas, GAS_FLOORS } from './gas'
+import { eventLabel } from './eventLabels'
 import { createPayflowFhevmClient, DECRYPTION_PERMIT_SECONDS } from './fhevmClient'
 import { isZeroHandle, NO_TOKEN_BALANCE_MESSAGE } from './testTokens'
 
@@ -354,33 +355,13 @@ export async function readOnChainActivity(publicClient: PublicClient, contractAd
   return recent.map((raw) => {
     const runId = Number(raw.args.runId ?? 0)
     const recipient = raw.args.recipient as Address | undefined
-    let title = 'Payroll activity'
-    let detail = `Run #${runId}`
-    let icon: OnChainActivity['icon'] = 'approved'
-
-    if (raw.eventName === 'PayrollRunCreated') {
-      title = 'Payroll run created'
-    } else if (raw.eventName === 'PaymentAdded') {
-      title = 'Payment added'
-      detail = `Run #${runId} · ${recipient ? shortAddress(recipient) : 'recipient'}`
-    } else if (raw.eventName === 'PayrollRunApproved') {
-      title = 'Payroll run approved'
-    } else if (raw.eventName === 'PayrollRunFunded') {
-      title = 'Payroll run funded'
-      icon = 'funded'
-    } else if (raw.eventName === 'PaymentClaimed') {
-      title = 'Payment claimed'
-      detail = `Run #${runId} · ${recipient ? shortAddress(recipient) : 'recipient'}`
-      icon = 'claimed'
-    } else if (raw.eventName === 'PayrollRunCompleted') {
-      title = 'Payroll run completed'
-      icon = 'claimed'
-    } else if (raw.eventName === 'PayrollRunCancelled') {
-      title = 'Payroll run cancelled'
-    } else if (raw.eventName === 'PayrollRunExpired') {
-      title = 'Unclaimed funds reclaimed'
-      icon = 'funded'
-    }
+    const label = eventLabel(raw.eventName)
+    const title = label.title
+    const icon: OnChainActivity['icon'] = label.icon
+    const withRecipient = raw.eventName === 'PaymentAdded' || raw.eventName === 'PaymentClaimed'
+    const detail = withRecipient
+      ? `Run #${runId} · ${recipient ? shortAddress(recipient) : 'recipient'}`
+      : `Run #${runId}`
 
     return {
       id: `${raw.transactionHash}-${raw.logIndex}`,

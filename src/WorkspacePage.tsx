@@ -61,6 +61,7 @@ import {
   type WalletId,
 } from './lib/wallet'
 import type { Address, WalletClient } from 'viem'
+import { SiteFooter } from './SiteFooter'
 
 type Tab = 'members' | 'notifications' | 'compliance' | 'treasury'
 const TOKEN_KEY = 'payflow_workspace_token'
@@ -814,13 +815,7 @@ function WorkspacePage() {
         )}
       </main>
 
-      <footer className="lp-footer">
-        <div className="lp-footer-inner">
-          <div className="lp-footer-brand"><a className="lp-brand" href="/"><span className="lp-brand-mark" aria-hidden="true"><span /></span><span className="lp-brand-name">PayFlow <em>Private</em></span></a><p>Private payroll for onchain teams.</p></div>
-          <div className="lp-footer-links"><a href="/app">Dashboard</a><a href="/docs">Documentation</a><a href="/docs#security-and-limits">Security</a></div>
-          <div className="lp-footer-meta"><span><span className="lp-live-dot" /> BNB testnet</span><span>Workspace API · Postgres</span></div>
-        </div>
-      </footer>
+      <SiteFooter />
 
       {walletModalOpen && <WalletConnectModal connectingId={connectingId} error={walletError} onClose={() => { if (!connectingId) { setWalletModalOpen(false); setWalletError(null) } }} onSelect={(walletId) => { void connectWallet(walletId) }} onDemo={() => { setWalletModalOpen(false); setWalletError('Workspace sign-in requires a wallet connection.') }} allowDemo={false} />}
     </div>
