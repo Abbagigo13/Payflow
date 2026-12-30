@@ -32,7 +32,7 @@ Make confidential payroll feel like a normal payroll workflow:
 ## Goals
 
 1. Keep payment amounts encrypted in contract storage and token settlement.
-2. Enforce recipient-scoped access to encrypted values through FHE ACL permissions.
+2. Enforce access to encrypted values through FHE ACL permissions (the contract, the recipient and the administrator).
 3. Provide a complete payroll lifecycle with administrator controls and duplicate-claim protection.
 4. Provide a responsive frontend for administrators and recipients on BNB Smart Chain testnet.
 5. Replace mock fund, claim, and reveal actions with real wallet transactions and authorized Zama decryption requests.
@@ -221,7 +221,7 @@ Draft → Approved → Funded → Completed
 2. Mask confidential values by default.
 3. Use explicit privacy labels for encrypted and authorized states.
 4. Treat contract ACL permissions as the security boundary, not visual masking.
-5. Ensure only the intended recipient can decrypt their payment.
+5. Ensure only the contract, the recipient and the administrator can decrypt a payment.
 6. Ensure cancelled runs cannot be claimed.
 7. Ensure events and public metadata never include plaintext amounts.
 

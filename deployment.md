@@ -6,13 +6,14 @@ Deployed on BNB Smart Chain testnet (chain ID 97):
 
 | Item | Value |
 | --- | --- |
-| Payroll contract | `0xdfe4295e2d13a09fab84eb244df583a0af20a17f` |
+| Payroll contract | `0xa74f431270ca7472192b92d0581bb36a95af717c` |
 | Administrator | `0x2a9dda16f68c4e67a4a889b662be682c2e784454` |
 | Confidential token | `0xbD875FBC6048461f703691793049Da082CeF9e78` |
-| Deployment block | `149558115` |
-| Payroll explorer | https://testnet.bscscan.com/address/0xdfe4295e2d13a09fab84eb244df583a0af20a17f |
+| Deployment block | `151290272` |
+| Deployment record | Redeployed December 2026 with the two-step funding flow (`fundPayrollRun`, then `openClaims`). Earlier deployments are retired. |
+| Payroll explorer | https://testnet.bscscan.com/address/0xa74f431270ca7472192b92d0581bb36a95af717c |
 
-Set `VITE_PAYFLOW_PAYROLL_ADDRESS=0xdfe4295e2d13a09fab84eb244df583a0af20a17f` and `VITE_PAYFLOW_DEPLOY_BLOCK=149558115` in `.env.local`. This runbook also covers redeployment and verification.
+Set `VITE_PAYFLOW_PAYROLL_ADDRESS=0xa74f431270ca7472192b92d0581bb36a95af717c` and `VITE_PAYFLOW_DEPLOY_BLOCK=151290272` in `.env.local`. This runbook also covers redeployment and verification.
 
 For the shorter Phase 2 runbook, see [docs/phase-2-deployment.md](docs/phase-2-deployment.md).
 

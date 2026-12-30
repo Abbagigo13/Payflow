@@ -6,12 +6,12 @@ Current testnet deployment:
 
 | Item | Value |
 | --- | --- |
-| Payroll contract | `0xdfe4295e2d13a09fab84eb244df583a0af20a17f` |
+| Payroll contract | `0xa74f431270ca7472192b92d0581bb36a95af717c` |
 | Administrator | `0x2a9dda16f68c4e67a4a889b662be682c2e784454` |
 | Confidential token | `0xbD875FBC6048461f703691793049Da082CeF9e78` |
-| Deployment block | `149558115` | The contract stores payroll amounts as Zama FHE `euint64` handles, grants access to the recipient and administrator, and records the payroll lifecycle and claim state.
+| Deployment block | `151290272` | The contract stores payroll amounts as Zama FHE `euint64` handles, authorizes the payroll contract, the recipient and the administrator to decrypt each amount, and records the payroll lifecycle and claim state.
 
-The current contract slice does not transfer confidential tokens. `fundPayrollRun` records an externally verified funding reference, and `claim` records an authorized recipient claim. The confidential token settlement adapter is the next contract milestone.
+Settlement uses the ERC-7984 confidential token cUSDCMock. Funding is two steps: `fundPayrollRun` pulls the encrypted run total and leaves the run Approved, then the administrator verifies the encrypted funded flag and calls `openClaims`, which starts the 90-day claim window.
 
 ## BNB testnet configuration
 

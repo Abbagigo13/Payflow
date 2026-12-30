@@ -25,12 +25,13 @@ import {
   Zap,
 } from 'lucide-react'
 import { SiteFooter } from './SiteFooter'
+import { AccessTable } from './AccessTable'
 
 const heroBars = [18, 26, 22, 34, 30, 44, 38, 56, 48, 64, 54, 72, 60, 84, 68, 92, 76, 88, 70, 96, 78, 86, 66, 90, 72, 82, 62, 74, 56, 68, 50, 60, 44, 54, 38, 46]
 
 const faqs = [
   ['What exactly is encrypted?', 'Payment amounts and balances are encrypted. Run IDs, statuses, timestamps, and transaction metadata remain public so the workflow can be verified.'],
-  ['Who can see my payment?', 'Only the wallet authorized for that payment can reveal it. The contract grants access per recipient, and the reveal flow asks that wallet to sign a decryption permit.'],
+  ['Who can see my payment?', 'Payment amounts are encrypted on-chain. Only the payroll contract, the recipient and the administrator are authorized to decrypt a payment. Everyone else, including other recipients, cannot.'],
   ['Can PayFlow Private make wallet addresses anonymous?', 'No. Wallet addresses, timing, and transaction activity remain public blockchain metadata. PayFlow Private protects financial amounts, not full transaction anonymity.'],
   ['Is this production payroll software?', 'This release is a BNB Smart Chain testnet build for the Zama Developer Program. It does not provide tax, HR, identity, or fiat payroll services.'],
   ['What happens when a payment is claimed?', 'The payroll contract marks the claim and transfers the recipient’s encrypted payment from the contract. A second claim for the same payment is rejected onchain.'],
@@ -285,8 +286,8 @@ function LandingPage() {
               <p>Every part of the workflow reinforces one idea: financial privacy should be the default, while accountability stays available to the people who need it.</p>
             </div>
             <div className="lp-feature-grid">
-              <FeatureCard icon={<ShieldCheck size={20} />} index="01" title="Encrypted amounts" copy="Payment values remain encrypted in the contract and masked in public views. Only authorized wallets can request a decryption." metric="euint64 state" />
-              <FeatureCard icon={<KeyRound size={20} />} index="02" title="Recipient-scoped access" copy="A wallet can reveal its own payment without gaining access to someone else’s. Access is enforced by the contract ACL." metric="FHE permissions" />
+              <FeatureCard icon={<ShieldCheck size={20} />} index="01" title="Encrypted amounts" copy="Payment values remain encrypted in the contract and masked in public views. Only wallets authorized by the contract ACL can request a decryption." metric="euint64 state" />
+              <FeatureCard icon={<KeyRound size={20} />} index="02" title="ACL-enforced access" copy="Each payment is readable by the contract, its recipient and the administrator. Other recipients get no access. Enforced by the contract ACL." metric="FHE permissions" />
               <FeatureCard icon={<CheckCircle2 size={20} />} index="03" title="Duplicate-claim protection" copy="The contract records each claim and rejects a second attempt, so the same payment cannot be collected twice." metric="Onchain claim state" />
             </div>
           </div>
@@ -302,8 +303,8 @@ function LandingPage() {
             <div className="lp-steps-grid">
               <StepCard number="01" icon={<WalletCards size={19} />} title="Create a payroll run" copy="Add recipient wallets and amounts in a familiar payroll flow." />
               <StepCard number="02" icon={<LockKeyhole size={19} />} title="Encrypt before sending" copy="Amounts become encrypted inputs before they leave the administrator’s device." />
-              <StepCard number="03" icon={<Banknote size={19} />} title="Fund and settle" copy="The encrypted run total moves into the contract without publishing any value." />
-              <StepCard number="04" icon={<Eye size={19} />} title="Recipient reveals" copy="Each recipient signs an authorized decryption request for their own payment only." />
+              <StepCard number="03" icon={<Banknote size={19} />} title="Fund and settle" copy="The encrypted run total moves into the contract. The administrator verifies an encrypted funded flag, then opens claims." />
+              <StepCard number="04" icon={<Eye size={19} />} title="Recipient reveals" copy="Each recipient claims and signs a decryption request for their own payment. Other recipients are not authorized." />
             </div>
           </div>
         </section>
@@ -325,14 +326,14 @@ function LandingPage() {
               <article className="lp-usecase-card lp-reveal">
                 <span className="lp-usecase-icon"><Banknote size={20} /></span>
                 <h3>Contributors & contractors</h3>
-                <p>Claim your own payment and reveal the amount only to your authorized wallet.</p>
+                <p>Claim your own payment and decrypt the amount with your wallet. Other recipients cannot read it.</p>
                 <span className="lp-usecase-tag">Wallet-scoped reveal</span>
               </article>
               <article className="lp-usecase-card lp-reveal">
                 <span className="lp-usecase-icon"><ShieldCheck size={20} /></span>
                 <h3>Treasury administrators</h3>
                 <p>Approve, fund, and track runs with encrypted totals and a clear lifecycle.</p>
-                <span className="lp-usecase-tag">Operator limits · Reclaim</span>
+                <span className="lp-usecase-tag">Fund · Open claims · Reclaim</span>
               </article>
             </div>
           </div>
@@ -371,13 +372,20 @@ function LandingPage() {
               <Eyebrow>Security & trust</Eyebrow>
               <h2>Privacy enforced by the contract, <em>not by CSS.</em></h2>
               <p>Visual masking is only the interface. Contract ACL permissions, encrypted handles, and idempotent claim state are the actual boundary.</p>
+              <p className="lp-security-note">Testnet prototype. Not independently audited.</p>
               <a className="lp-text-link" href="/docs#security-and-limits">Read the security model <ArrowRight size={15} /></a>
+              <a className="lp-text-link" href="/verify">Verify a run publicly <ArrowRight size={15} /></a>
+            </div>
+            <div className="lp-security-right">
+            <div className="lp-security-card lp-security-access">
+              <AccessTable variant="landing" />
             </div>
             <div className="lp-security-card">
               <div className="lp-security-item"><span><LockKeyhole size={16} /></span><div><b>Encrypted amounts onchain</b><small>Payment values are stored as euint64 handles, never plaintext.</small></div></div>
-              <div className="lp-security-item"><span><KeyRound size={16} /></span><div><b>Recipient-scoped ACL</b><small>Only the contract, recipient, and administrator can decrypt a payment.</small></div></div>
+              <div className="lp-security-item"><span><KeyRound size={16} /></span><div><b>ACL-enforced access</b><small>Only the contract, the recipient and the administrator can decrypt a payment.</small></div></div>
               <div className="lp-security-item"><span><ReceiptText size={16} /></span><div><b>Public metadata only</b><small>Run statuses, counts, and events stay verifiable without amounts.</small></div></div>
               <div className="lp-security-item"><span><CheckCircle2 size={16} /></span><div><b>Claims are idempotent</b><small>Duplicate claims revert and unclaimed funds can be reclaimed after expiry.</small></div></div>
+            </div>
             </div>
           </div>
         </section>

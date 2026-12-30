@@ -30,6 +30,17 @@ For each payment amount handle:
 
 Other wallets must fail to decrypt. Tests verify outsider and cross-recipient decryption failure.
 
+### Who can decrypt what
+
+| Data | Can decrypt |
+| --- | --- |
+| A recipient's payment amount | the payroll contract, that recipient, the administrator |
+| Run total, funded flag, unclaimed amount | the payroll contract, the administrator |
+| Token balances | the holder (and the token contract) |
+| Public on-chain: recipient addresses, run status and counts, claimed true/false, timestamps, event logs, and the encrypted handles themselves (a handle is a reference and reveals nothing) | everyone |
+
+Transfers between addresses are visible on-chain; only the amounts are hidden.
+
 For run totals:
 
 - `FHE.allowThis(runTotal)` — contract can use the total for funding.
@@ -155,9 +166,9 @@ The dashboard activity feed is derived from public contract events and maps only
 ## Known limitations and risks
 
 1. **Testnet and unaudited.** This code has not been audited and is not production-ready.
-2. **Confidential token interface assumption.** The contract targets the ERC-7984 direct-transfer surface and is tested against `MockConfidentialToken`, not the live BNB testnet token. Verify the real token ABI and operator semantics before deployment.
-3. **Mock token simplification.** `MockConfidentialToken` uses straightforward FHE sub/add without the full safety behavior of a production ERC-7984 implementation (for example, it does not clamp failed transfers with `FHE.select`). It exists only for local adapter tests.
-4. **Administrator trust.** The administrator can add payments and fund/cancel runs according to lifecycle rules. The administrator is granted decrypt access to payment amounts by design.
+2. **Confidential token interface.** The contract targets the ERC-7984 transfer surface (the overloads that take an existing encrypted amount) and is tested against `MockConfidentialToken`. The app targets cUSDCMock on BNB testnet, whose `setOperator(address,uint48)` and `isOperator` were checked on-chain. Live wallet flows must be tested on BNB testnet.
+3. **Mock token simplification.** `MockConfidentialToken` mirrors the parts of ERC-7984 that matter here (transfers clamp to 0 on an insufficient balance, plain `setOperator`/`isOperator`) but is not a production token. It exists only for local tests.
+4. **Administrator trust.** A single administrator wallet controls a run and is granted decrypt access to payment amounts by design. The contract cannot check that funding succeeded because the result is encrypted: the administrator must decrypt the funded flag before `openClaims`. The app enforces this; the contract trusts the administrator. The claim window is a 90-day constant. Workspace roles and treasury approvals are off-chain and not enforced on-chain.
 5. **Public metadata.** Addresses, timing, counts, and statuses remain public.
 6. **No indexer.** Activity feed reads events directly from RPC; large ranges may be slow or limited. Use `VITE_PAYFLOW_DEPLOY_BLOCK`.
 7. **SDK/relayer dependency.** Reveal requires `@fhevm/sdk` WASM runtime and Zama relayer availability.

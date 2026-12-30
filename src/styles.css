@@ -803,3 +803,24 @@ button:focus-visible, a:focus-visible { outline: 3px solid rgba(255, 90, 47, .28
 .legal-section a { color: var(--lp-accent-deep); text-decoration: underline; text-underline-offset: 2px; }
 .legal-section code { padding: 1px 6px; border-radius: 5px; background: #efe7e1; font-family: 'JetBrains Mono', monospace; font-size: .88em; }
 .legal-placeholder { padding: 10px 12px; border: 1px dashed var(--lp-accent); border-radius: 8px; background: #fff7f2; }
+
+/* ---- Access table ---- */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+.access-table-scroll { overflow-x: auto; border: 1px solid rgba(23,17,15,.12); border-radius: 12px; }
+.access-table table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.55; }
+.access-table th, .access-table td { padding: 12px 14px; text-align: left; vertical-align: top; border-bottom: 1px solid rgba(23,17,15,.1); }
+.access-table th { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; background: rgba(23,17,15,.04); }
+.access-table tr:last-child td { border-bottom: 0; }
+.access-table-note { margin: 10px 2px 0; font-size: 13px; opacity: .8; }
+.access-table-docs .access-table-scroll { border-color: rgba(255,255,255,.14); }
+.access-table-docs th, .access-table-docs td { border-bottom-color: rgba(255,255,255,.1); }
+.access-table-docs th { background: rgba(255,255,255,.05); }
+.dp-ordered { padding-left: 22px; list-style: decimal; }
+.dp-placeholder { padding: 1px 6px; border: 1px dashed #ff7a45; border-radius: 5px; color: #ffd0b8; }
+.lp-security-right { display: grid; gap: 16px; min-width: 0; }
+.lp-security-card.lp-security-access { display: block; }
+.lp-security-access .access-table-scroll { border-color: rgba(255,255,255,.14); }
+.lp-security-access .access-table th, .lp-security-access .access-table td { border-bottom-color: rgba(255,255,255,.1); }
+.lp-security-access .access-table th { background: rgba(255,255,255,.05); }
+.lp-security-access .access-table table { font-size: 12px; }
+.lp-security-note { color: var(--lp-accent-deep); font-weight: 600; }

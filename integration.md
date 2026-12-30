@@ -246,7 +246,7 @@ function confidentialTransfer(
 ) external returns (euint64);
 ```
 
-Existing handles are passed with an empty `inputProof`. `PrivatePayroll` grants transient ACL access via `FHE.allowTransient(handle, confidentialToken)` before calling the token.
+Existing handles are passed with the token overloads that take a `euint64` (no `inputProof`). `PrivatePayroll` grants transient ACL access via `FHE.allowTransient(handle, confidentialToken)` before calling the token.
 
 Funding requirements:
 

@@ -237,7 +237,7 @@ Inherits `ZamaBscConfig` for BNB/Zama FHEVM configuration.
 | `approvePayrollRun(runId)` | administrator, Draft with recipients | Moves to Approved and locks payment changes. |
 | `fundPayrollRun(runId, fundingReference)` | administrator, Approved only | Pulls only the still-missing part of the encrypted total via `confidentialTransferFrom(admin, contract, amount)`, stores the encrypted funded flag, emits `FundingSubmitted`. Status stays Approved; repeat calls never double-charge. |
 | `openClaims(runId)` | administrator, Approved and funding submitted | Sets Funded, starts the claim window, emits `PayrollRunFunded`. The app calls it only when the funded flag decrypts to true. |
-| `claim(runId)` | recipient, Funded only | Rejects unknown/already claimed payment; marks claimed and increments count before external call; grants transient access and calls `confidentialTransfer(recipient, amount, "")`; emits `PaymentClaimed`; completes run when all claimed. |
+| `claim(runId)` | recipient, Funded only | Rejects unknown/already claimed payment; marks claimed and increments count before external call; grants transient access and calls `confidentialTransfer(recipient, amount)`; emits `PaymentClaimed`; completes run when all claimed. |
 | `cancelPayrollRun(runId)` | administrator, Draft/Approved only | Moves to Cancelled and emits `PayrollRunCancelled`. |
 | `getPayrollRun(runId)` | view | Returns public run metadata. |
 | `getRecipients(runId)` | view | Returns recipient addresses. |
@@ -283,10 +283,10 @@ stateDiagram-v2
 
 `contracts/interfaces/IConfidentialToken.sol` defines the minimal ERC-7984 surface used by payroll:
 
-- `confidentialTransferFrom(address from, address to, externalEuint64 encryptedAmount, bytes inputProof) returns (euint64)`
-- `confidentialTransfer(address to, externalEuint64 encryptedAmount, bytes inputProof) returns (euint64)`
+- `confidentialTransferFrom(address from, address to, euint64 amount) returns (euint64)`
+- `confidentialTransfer(address to, euint64 amount) returns (euint64)`
 
-Existing encrypted handles are passed with an empty input proof. Before each token call, `PrivatePayroll` grants transient ACL access to the confidential token for the relevant handle.
+The payroll contract passes existing encrypted handles with these overloads, so no input proof is needed. Before each token call, `PrivatePayroll` grants transient ACL access to the confidential token for the relevant handle.
 
 `contracts/mocks/MockConfidentialToken.sol` implements the adapter surface for local FHEVM tests:
 
