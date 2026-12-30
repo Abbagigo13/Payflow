@@ -397,7 +397,7 @@ function DocsPage() {
             <section id="verify" className="dp-section">
               <span className="dp-kicker">Public verification</span>
               <h2>Check a run without a wallet.</h2>
-              <p>The <a href="/verify">verification page</a> reads a run straight from the chain: status, counts, events with BscScan links, and the encrypted handles. An access checker asks Zama&rsquo;s ACL contract whether any address may decrypt a handle. No amounts are shown because none are public.</p>
+              <p>The <a href="/verify">verification page</a> reads a run straight from the chain: status, counts, events with BscScan links, and the encrypted handles. An access checker asks Zama&rsquo;s ACL contract whether any address may decrypt a handle. No amounts are shown because none are public. You can also export the run as a CSV of public data.</p>
               <h3>Known limitations and trust assumptions</h3>
               <ul className="dp-bullets">
                 {LIMITATIONS.map((item) => <li key={item}>{item}</li>)}

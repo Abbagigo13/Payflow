@@ -43,6 +43,8 @@ Run statuses: Draft, Approved, Funded, Completed, Cancelled, Expired.
 
 Transfers between addresses are visible on-chain; only the amounts are hidden. In a run with a single recipient the run total is the same encrypted value as that recipient's payment, so that recipient can decrypt it as well. Payment amounts are encrypted on-chain. Only the payroll contract, the recipient and the administrator are authorized to decrypt a payment.
 
+Runs can be exported as CSV from the run modal and from `/verify`. The default file has public data only (no amounts). The administrator can optionally export with amounts, which are decrypted in the browser and never uploaded.
+
 You can check this yourself on the public verification page at `/verify`. It reads a run from the chain, lists its events and encrypted handles, and asks Zama's ACL contract whether any address may decrypt a handle.
 
 ## Architecture

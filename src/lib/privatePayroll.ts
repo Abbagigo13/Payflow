@@ -917,3 +917,29 @@ export async function revealPaymentOnChain(params: {
   }
   return BigInt(decrypted.value)
 }
+
+/**
+ * Administrator only: decrypts the payment of each recipient in the browser, with one signed permit.
+ * The result is kept in memory by the caller and is never uploaded.
+ */
+export async function revealRunAmountsOnChain(params: {
+  walletClient: WalletClient
+  publicClient: PublicClient
+  contractAddress: Address
+  account: Address
+  payments: Array<{ recipient: Address; handle: `0x${string}` }>
+}): Promise<Map<string, bigint>> {
+  const amounts = new Map<string, bigint>()
+  if (params.payments.length === 0) return amounts
+  const decrypted = await decryptHandles({
+    walletClient: params.walletClient,
+    publicClient: params.publicClient,
+    account: params.account,
+    requests: params.payments.map((payment) => ({ contractAddress: params.contractAddress, handle: payment.handle })),
+  })
+  decrypted.forEach((entry, index) => {
+    if (typeof entry.value !== 'bigint' && typeof entry.value !== 'number') throw new Error('Unexpected decrypted payment value')
+    amounts.set(params.payments[index].recipient.toLowerCase(), BigInt(entry.value))
+  })
+  return amounts
+}

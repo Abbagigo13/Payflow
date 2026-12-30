@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { ArrowUpRight, Check, Copy, LoaderCircle, Search } from 'lucide-react'
+import { ArrowUpRight, Check, Copy, Download, LoaderCircle, Search } from 'lucide-react'
 import { PublicHeader } from './PublicHeader'
 import { SiteFooter } from './SiteFooter'
 import { AccessChecker, RevealDemo } from './VerifyAccess'
@@ -8,6 +8,7 @@ import { eventLabel } from './lib/eventLabels'
 import { formatClaimDeadline } from './lib/display'
 import { payrollContractAddress } from './lib/privatePayroll'
 import { createPayflowPublicClient } from './lib/wallet'
+import { exportRunCsv } from './lib/exportRun'
 import { parseRunParam, readRunEvents, readRunSnapshot, shortHandle, type EventScan, type RunSnapshot } from './lib/verify'
 
 const TOKEN_ADDRESS = import.meta.env.VITE_PAYFLOW_CONFIDENTIAL_TOKEN_ADDRESS || '0xbD875FBC6048461f703691793049Da082CeF9e78'
@@ -50,6 +51,7 @@ export default function VerifyPage() {
   const [progress, setProgress] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [exporting, setExporting] = useState(false)
 
   const load = useCallback(async (id: number) => {
     if (!contractAddress) return
@@ -74,6 +76,18 @@ export default function VerifyPage() {
   useEffect(() => {
     if (runId !== null) void load(runId)
   }, [runId, load])
+
+  async function exportCsv() {
+    if (!contractAddress || !snapshot) return
+    setExporting(true)
+    try {
+      await exportRunCsv({ publicClient, contractAddress, runId: snapshot.runId })
+    } catch {
+      setError('The CSV could not be created. Try again in a moment.')
+    } finally {
+      setExporting(false)
+    }
+  }
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -126,6 +140,7 @@ export default function VerifyPage() {
                   <Stat label="Claim deadline" value={snapshot.claimDeadline > 0 ? formatClaimDeadline(snapshot.claimDeadline) : 'Claims not open'} />
                   <Stat label="Funding submitted" value={snapshot.fundingSubmitted ? 'Yes' : 'No'} />
                 </div>
+                <div><button type="button" className="vp-btn vp-btn-ghost" disabled={exporting} onClick={() => { void exportCsv() }}>{exporting ? <LoaderCircle size={15} className="spin" /> : <Download size={15} />} Export CSV (public data)</button></div>
                 <p className="vp-muted">Administrator <a className="mono" href={explorerAddressUrl(snapshot.administrator)} target="_blank" rel="noreferrer">{shortAddress(snapshot.administrator)}</a></p>
               </section>
 
