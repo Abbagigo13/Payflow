@@ -8,4 +8,4 @@ export const ADMIN_ADDRESS = '0x2a9dda16f68c4e67a4a889b662be682c2e784454'
  * The optional Workspace module needs the backend API. In production it is only linked when VITE_API_URL is set,
  * so visitors never land on a page that cannot load. Local development always shows it.
  */
-export const WORKSPACE_ENABLED = import.meta.env.DEV || Boolean(import.meta.env.VITE_API_URL)
+export const WORKSPACE_ENABLED = Boolean(import.meta.env?.DEV) || Boolean(import.meta.env?.VITE_API_URL)

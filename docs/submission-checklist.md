@@ -8,7 +8,7 @@ Mark an item done only when you have checked it yourself. Unknown links are TODO
 - [x] MIT license in `LICENSE`
 - [x] README with problem, solution, how it works, limitations and a 5-minute test guide
 - [ ] Run `npm run check`, `npm test`, `npm run build`, `npm run contracts:test` on a clean clone
-- [ ] `docs/evidence.md` generated with `npm run evidence -- 0` after a real run (TODO: needs a funded run on BNB testnet)
+- [x] `docs/evidence.md` generated from the live chain with `npm run evidence -- 0` (run 0 is Funded; re-run it after claiming to capture the claim)
 
 ## Live app
 

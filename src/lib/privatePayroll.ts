@@ -137,11 +137,11 @@ export type OnChainActivity = {
 }
 
 export function hasConfiguredPayrollAddress(): boolean {
-  return Boolean(import.meta.env.VITE_PAYFLOW_PAYROLL_ADDRESS)
+  return Boolean(import.meta.env?.VITE_PAYFLOW_PAYROLL_ADDRESS)
 }
 
 export function payrollContractAddress(): Address | undefined {
-  const value = import.meta.env.VITE_PAYFLOW_PAYROLL_ADDRESS
+  const value = import.meta.env?.VITE_PAYFLOW_PAYROLL_ADDRESS
   return value ? value as Address : undefined
 }
 
@@ -240,8 +240,8 @@ export async function readOnChainRecipientPayments(
   return payments
 }
 
-function deployBlock(): bigint {
-  const raw = import.meta.env.VITE_PAYFLOW_DEPLOY_BLOCK
+export function deployBlock(): bigint {
+  const raw = import.meta.env?.VITE_PAYFLOW_DEPLOY_BLOCK
   if (!raw) return 0n
   try {
     return BigInt(raw)
@@ -274,7 +274,7 @@ type ActivityLog = {
   transactionHash: Hash
 }
 
-async function withRetry<T>(fn: () => Promise<T>, retries = RPC_RETRIES): Promise<T> {
+export async function withRetry<T>(fn: () => Promise<T>, retries = RPC_RETRIES): Promise<T> {
   let lastError: unknown
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
@@ -289,7 +289,7 @@ async function withRetry<T>(fn: () => Promise<T>, retries = RPC_RETRIES): Promis
   throw lastError
 }
 
-async function mapWithConcurrency<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+export async function mapWithConcurrency<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const results = new Array<R>(items.length)
   let index = 0
   const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {

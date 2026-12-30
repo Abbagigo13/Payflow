@@ -5,9 +5,9 @@ export const payflowChain = bscTestnet
 export const payflowChainId = bscTestnet.id
 
 const configuredRpcUrls = [
-  import.meta.env.VITE_BNB_TESTNET_RPC_URL,
-  import.meta.env.VITE_BNB_TESTNET_RPC_URL_2,
-  import.meta.env.VITE_BNB_TESTNET_RPC_URL_3,
+  import.meta.env?.VITE_BNB_TESTNET_RPC_URL,
+  import.meta.env?.VITE_BNB_TESTNET_RPC_URL_2,
+  import.meta.env?.VITE_BNB_TESTNET_RPC_URL_3,
 ]
   .map((value) => value?.trim())
   .filter((value): value is string => Boolean(value))
@@ -27,9 +27,9 @@ export const payflowConfig = {
   rpcUrl,
   rpcUrls: payflowRpcUrls,
   explorerUrl: 'https://testnet.bscscan.com',
-  payrollAddress: (import.meta.env.VITE_PAYFLOW_PAYROLL_ADDRESS || '') as Address | '',
-  confidentialTokenAddress: (import.meta.env.VITE_PAYFLOW_CONFIDENTIAL_TOKEN_ADDRESS || '0xbD875FBC6048461f703691793049Da082CeF9e78') as Address,
-  publicTokenAddress: (import.meta.env.VITE_PAYFLOW_PUBLIC_TOKEN_ADDRESS || '0xf468c93b4f9c5fc72698d0674b7c5c61ced124dc') as Address,
+  payrollAddress: (import.meta.env?.VITE_PAYFLOW_PAYROLL_ADDRESS || '') as Address | '',
+  confidentialTokenAddress: (import.meta.env?.VITE_PAYFLOW_CONFIDENTIAL_TOKEN_ADDRESS || '0xbD875FBC6048461f703691793049Da082CeF9e78') as Address,
+  publicTokenAddress: (import.meta.env?.VITE_PAYFLOW_PUBLIC_TOKEN_ADDRESS || '0xf468c93b4f9c5fc72698d0674b7c5c61ced124dc') as Address,
 } as const
 
 export const payflowChainParams = {

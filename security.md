@@ -39,7 +39,7 @@ Other wallets must fail to decrypt. Tests verify outsider and cross-recipient de
 | Token balances | the holder (and the token contract) |
 | Public on-chain: recipient addresses, run status and counts, claimed true/false, timestamps, event logs, and the encrypted handles themselves (a handle is a reference and reveals nothing) | everyone |
 
-Transfers between addresses are visible on-chain; only the amounts are hidden.
+Transfers between addresses are visible on-chain; only the amounts are hidden. In a run with a single recipient the run total is the same encrypted value as that recipient's payment, so that recipient can decrypt it as well.
 
 For run totals:
 

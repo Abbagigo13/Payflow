@@ -17,7 +17,8 @@
     "contracts:build": "hardhat build",
     "contracts:typecheck": "tsc --project tsconfig.hardhat.json --noEmit",
     "contracts:test": "hardhat test",
-    "contracts:deploy:testnet": "hardhat run scripts/deploy-private-payroll.ts --network bnbTestnet"
+    "contracts:deploy:testnet": "hardhat run scripts/deploy-private-payroll.ts --network bnbTestnet",
+    "evidence": "tsx scripts/collect-evidence.ts"
   },
   "dependencies": {
     "@fhevm/sdk": "^0.14.10",

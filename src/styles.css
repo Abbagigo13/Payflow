@@ -824,3 +824,42 @@ button:focus-visible, a:focus-visible { outline: 3px solid rgba(255, 90, 47, .28
 .lp-security-access .access-table th { background: rgba(255,255,255,.05); }
 .lp-security-access .access-table table { font-size: 12px; }
 .lp-security-note { color: var(--lp-accent-deep); font-weight: 600; }
+
+/* ---- Verify page ---- */
+.vp-page { background: var(--lp-cream); }
+.vp-main { padding: 48px 24px 96px; }
+.vp-wrap { display: grid; gap: 18px; width: min(980px, 100%); margin: 0 auto; }
+.vp-wrap h1 { margin: 0; font-family: 'Instrument Serif', Georgia, serif; font-size: clamp(34px, 6vw, 52px); font-weight: 400; letter-spacing: -.02em; line-height: 1.05; }
+.vp-lede { margin: 0; color: var(--lp-muted); font-size: 16px; line-height: 1.6; }
+.vp-card { display: grid; gap: 12px; padding: 20px; border: 1px solid var(--lp-line); border-radius: 16px; background: var(--lp-surface); min-width: 0; }
+.vp-card h2 { margin: 0; font-size: 20px; }
+.vp-muted { margin: 0; color: var(--lp-muted); font-size: 13px; line-height: 1.6; }
+.vp-muted a, .vp-card a { text-decoration: underline; text-underline-offset: 2px; }
+.vp-banner { margin: 0; padding: 10px 12px; border-radius: 10px; background: #fff0e9; color: #7a2b12; font-size: 13px; }
+.vp-error { margin: 0; padding: 10px 12px; border-radius: 10px; background: #fdecea; color: #8a1c10; font-size: 14px; }
+.vp-denied { margin: 0; padding: 12px 14px; border: 1px solid #f1b5ad; border-radius: 10px; background: #fdecea; color: #8a1c10; font-size: 14px; font-weight: 600; }
+.vp-success { margin: 0; padding: 12px 14px; border-radius: 10px; background: #e7f6ec; color: #11602c; font-size: 14px; }
+.vp-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.vp-stat { display: grid; gap: 4px; padding: 12px; border: 1px solid var(--lp-line); border-radius: 12px; background: #fff; }
+.vp-stat span { color: var(--lp-muted); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; }
+.vp-stat b { font-size: 15px; overflow-wrap: anywhere; }
+.vp-table-scroll { max-width: 100%; overflow-x: auto; border: 1px solid var(--lp-line); border-radius: 12px; -webkit-overflow-scrolling: touch; }
+.vp-table { width: 100%; min-width: 520px; border-collapse: collapse; font-size: 13px; }
+.vp-table th, .vp-table td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--lp-line); vertical-align: top; }
+.vp-table th { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; background: #f5efe9; }
+.vp-table tr:last-child td { border-bottom: 0; }
+.vp-inline-form { display: flex; flex-wrap: wrap; gap: 10px; }
+.vp-inline-form input, .vp-inline-form select { flex: 1 1 220px; min-height: 44px; padding: 0 12px; border: 1px solid var(--lp-line); border-radius: 10px; background: #fff; color: var(--lp-ink); font: inherit; font-size: 16px; }
+.vp-presets { display: flex; flex-wrap: wrap; gap: 8px; }
+.vp-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 0; border-radius: 10px; background: linear-gradient(135deg, #ff5a2f, #e2331f); color: #fff; font-size: 13px; font-weight: 600; cursor: pointer; }
+.vp-btn:disabled { opacity: .6; cursor: not-allowed; }
+.vp-btn-ghost { border: 1px solid var(--lp-line); background: #fff; color: var(--lp-ink); }
+.vp-copy { display: inline-grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--lp-line); border-radius: 8px; background: #fff; color: var(--lp-ink); cursor: pointer; }
+.vp-chip { display: inline-flex; align-items: center; gap: 5px; margin-right: 6px; padding: 3px 9px; border-radius: 99px; background: #efe7e1; font-size: 12px; font-weight: 600; }
+.vp-chip-yes { background: #e7f6ec; color: #11602c; }
+.vp-chip-no { background: #fdecea; color: #8a1c10; }
+.vp-chip-warn { background: #fff4d6; color: #7a5200; }
+.vp-result { display: grid; gap: 10px; }
+.vp-result p { margin: 0; font-size: 14px; }
+.vp-page .mono { font-size: .9em; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .vp-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .vp-main { padding: 28px 16px 72px; } }

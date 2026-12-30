@@ -34,7 +34,7 @@ let sepoliaClient: PublicClient | undefined
 
 function ethereumSepoliaClient(): PublicClient {
   if (!sepoliaClient) {
-    const urls = getKeyVerificationRpcUrls(import.meta.env.VITE_SEPOLIA_RPC_URL as string | undefined)
+    const urls = getKeyVerificationRpcUrls(import.meta.env?.VITE_SEPOLIA_RPC_URL as string | undefined)
     sepoliaClient = createPublicClient({
       chain: viemSepolia,
       transport: fallback(urls.map((url) => http(url, { retryCount: 1, timeout: 10_000 }))),

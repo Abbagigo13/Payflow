@@ -10,6 +10,9 @@ export const ACCESS_ROWS: AccessRow[] = [
 
 export const ACCESS_NOTE = 'Transfers between addresses are visible on-chain; only the amounts are hidden.'
 
+/** Seen on the live contract: with a single payment, the run total is the same encrypted value as that payment. */
+export const ACCESS_FOOTNOTE = 'In a run with a single recipient the run total is the same encrypted value as that recipient\u2019s payment, so that recipient can decrypt it as well.'
+
 /** Trust assumptions and limits, stated openly. */
 export const LIMITATIONS: string[] = [
   'A single administrator wallet controls a run.',

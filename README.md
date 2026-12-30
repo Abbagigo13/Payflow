@@ -41,7 +41,7 @@ Run statuses: Draft, Approved, Funded, Completed, Cancelled, Expired.
 | Token balances | the holder (and the token contract) |
 | Public on-chain: recipient addresses, run status and counts, claimed true/false, timestamps, event logs, and the encrypted handles themselves (a handle is a reference and reveals nothing) | everyone |
 
-Transfers between addresses are visible on-chain; only the amounts are hidden. Payment amounts are encrypted on-chain. Only the payroll contract, the recipient and the administrator are authorized to decrypt a payment.
+Transfers between addresses are visible on-chain; only the amounts are hidden. In a run with a single recipient the run total is the same encrypted value as that recipient's payment, so that recipient can decrypt it as well. Payment amounts are encrypted on-chain. Only the payroll contract, the recipient and the administrator are authorized to decrypt a payment.
 
 You can check this yourself on the public verification page at `/verify`. It reads a run from the chain, lists its events and encrypted handles, and asks Zama's ACL contract whether any address may decrypt a handle.
 

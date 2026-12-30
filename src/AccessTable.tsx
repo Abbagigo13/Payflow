@@ -1,4 +1,4 @@
-import { ACCESS_NOTE, ACCESS_ROWS } from './lib/accessModel'
+import { ACCESS_FOOTNOTE, ACCESS_NOTE, ACCESS_ROWS } from './lib/accessModel'
 
 /** The "who can decrypt what" table. Styled by the host page through the `variant` class. */
 export function AccessTable({ variant }: { variant: 'docs' | 'landing' | 'plain' }) {
@@ -14,6 +14,7 @@ export function AccessTable({ variant }: { variant: 'docs' | 'landing' | 'plain'
         </table>
       </div>
       <p className="access-table-note">{ACCESS_NOTE}</p>
+      <p className="access-table-note">{ACCESS_FOOTNOTE}</p>
     </div>
   )
 }

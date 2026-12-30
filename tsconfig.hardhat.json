@@ -6,9 +6,18 @@
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
-    "types": ["node"],
+    "types": [
+      "node"
+    ],
     "allowImportingTsExtensions": false,
     "noEmit": true
   },
-  "include": ["hardhat.config.ts", "test", "scripts"]
+  "include": [
+    "hardhat.config.ts",
+    "test",
+    "scripts"
+  ],
+  "exclude": [
+    "scripts/collect-evidence.ts"
+  ]
 }

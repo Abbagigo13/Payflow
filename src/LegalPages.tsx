@@ -1,31 +1,14 @@
 import { CircleAlert } from 'lucide-react'
+import { PublicHeader } from './PublicHeader'
 import { SiteFooter } from './SiteFooter'
 import { CONTACT_EMAIL, GITHUB_URL, WORKSPACE_ENABLED } from './lib/site'
 
 const LAST_UPDATED = 'December 30, 2026'
 
-function LegalHeader() {
-  return (
-    <header className="lp-header">
-      <div className="lp-header-inner">
-        <a className="lp-brand" href="/" aria-label="PayFlow Private home">
-          <span className="lp-brand-mark" aria-hidden="true"><span /></span>
-          <span className="lp-brand-name">PayFlow <em>Private</em></span>
-        </a>
-        <nav className="legal-nav" aria-label="Primary">
-          <a href="/docs">Docs</a>
-          <a href="/verify">Verify</a>
-          <a className="lp-btn lp-btn-accent lp-btn-small" href="/app">Launch app</a>
-        </nav>
-      </div>
-    </header>
-  )
-}
-
 function LegalLayout({ title, intro, children }: { title: string; intro: string; children: React.ReactNode }) {
   return (
     <div className="lp-page legal-page">
-      <LegalHeader />
+      <PublicHeader />
       <main className="legal-main">
         <article className="legal-article">
           <p className="legal-kicker">Legal</p>
