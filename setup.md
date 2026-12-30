@@ -118,7 +118,7 @@ npm run contracts:test
 
 This compiles Solidity contracts, starts the local Hardhat EDR network with the FHEVM plugin, deploys `MockConfidentialToken` and `PrivatePayroll`, and runs the security test suite.
 
-Expected result: all tests passing (currently 11).
+Expected result: all tests passing (currently 28).
 
 ## Verification commands
 

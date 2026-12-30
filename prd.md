@@ -24,7 +24,7 @@ Public chains provide verifiability, but verifiability does not require exposing
 Make confidential payroll feel like a normal payroll workflow:
 
 - Administrators create, approve, fund, and track runs.
-- Recipients claim and reveal only their own payment.
+- Recipients claim and decrypt their own payment. Other recipients are not authorized to decrypt it.
 - Public observers can verify lifecycle and claim state.
 - Amounts stay encrypted end to end.
 - Privacy is enforced by the contract, not by visual masking.

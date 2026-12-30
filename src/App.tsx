@@ -32,6 +32,7 @@ import {
 } from 'lucide-react'
 import DocsPage from './DocsPage'
 import VerifyPage from './VerifyPage'
+import WorkspaceDisabled from './WorkspaceDisabled'
 import { exportRunCsv } from './lib/exportRun'
 import { WORKSPACE_ENABLED } from './lib/site'
 import { PrivacyPage, TermsPage } from './LegalPages'
@@ -902,7 +903,7 @@ function App() {
   const path = window.location.pathname
   if (path.startsWith('/app')) return <AppShell />
   if (path.startsWith('/docs')) return <DocsPage />
-  if (path.startsWith('/workspace')) return <WorkspacePage />
+  if (path.startsWith('/workspace')) return WORKSPACE_ENABLED ? <WorkspacePage /> : <WorkspaceDisabled />
   if (path.startsWith('/verify')) return <VerifyPage />
   if (path.startsWith('/privacy')) return <PrivacyPage />
   if (path.startsWith('/terms')) return <TermsPage />

@@ -87,7 +87,7 @@ Primary buttons use an orange-to-red gradient matching the landing CTA. Brand ma
 2. **Hero (`#overview`)** — dark radial glow, centered editorial headline, short lede, primary/secondary CTAs, network/FHE metadata, animated orange bar chart with public status and encrypted amount overlay labels.
 3. **Trust strip** — dark row with private compensation, verifiable settlement, selective access, and lifecycle proof points.
 4. **Problem** — split card: dark visual with encrypted payroll mock on the left, problem copy and public-vs-private comparison on the right.
-5. **Features (`#features`)** — dark section with three feature cards: encrypted amounts, recipient-scoped access, duplicate-claim protection. Each card has an index, icon, description, and metric label.
+5. **Features (`#features`)** — dark section with three feature cards: encrypted amounts, ACL-enforced access, duplicate-claim protection. Each card has an index, icon, description, and metric label.
 6. **How it works (`#how-it-works`)** — light section with four numbered steps: create, encrypt, fund/settle, reveal.
 7. **Architecture (`#architecture`)** — blush section with explanatory copy, check list, and dark three-node diagram: Wallet → Zama SDK → Payroll contract.
 8. **Documentation (`#documentation`)** — light resource grid with four doc cards.

@@ -44,7 +44,7 @@ Individual commands:
 
 `test/PrivatePayroll.ts` runs against the local Hardhat EDR network with the FHEVM plugin and `MockConfidentialToken`.
 
-Current tests (11 passing):
+Current tests (28 passing). The first 21 cover the lifecycle, funding and token settlement; the last 7 cover access control and reverts:
 
 1. **starts with no payroll runs**
    - Deploys the contract and checks `nextRunId == 0`.
@@ -122,8 +122,12 @@ Current tests (11 passing):
 - `src/lib/chain.test.ts` — BNB testnet chain ID, short address, explorer URLs.
 - `src/lib/display.test.ts` — run/payment/activity mapping, token amount formatting, error message extraction.
 - `src/lib/wallet.test.ts` — curated wallet labels and expected chain check.
+- `src/lib/verify.test.ts` — access-checker result mapping, decrypt error mapping, run query parsing.
+- `src/lib/csv.test.ts` — CSV escaping and spreadsheet formula-injection protection.
+- `src/lib/evidence.test.ts` — evidence file formatting.
+- `src/lib/eventLabels.test.ts` — every contract event has a label.
 
-Current result: 16 tests passing across 4 files (including server validation helpers).
+Current result: 73 tests passing across 12 files (including server validation helpers).
 
 ## Frontend browser tests
 
@@ -133,7 +137,9 @@ Current result: 16 tests passing across 4 files (including server validation hel
 - Docs sidebar switches to the How it works section and updates the hash.
 - Dashboard wallet modal lists curated wallets, enters demo mode, creates a run, switches to recipient view, and reveals a payment.
 
-Current result: 6 tests passing (3 tests × 2 viewports).
+- `e2e/responsive.spec.ts` checks `/`, `/docs`, `/app`, `/verify`, `/privacy`, `/terms` and `/workspace` at 360, 390, 768, 1024 and 1440 px wide: no horizontal overflow, a menu button at 1024 px and below, and the footer text. Screenshots go to `test-results/responsive/` (not committed). It runs once, on desktop Chromium.
+
+Current result: 41 tests passing (6 smoke tests on two projects, plus 35 responsive checks); the responsive spec is skipped on the mobile project by design.
 
 ## Frontend manual QA checklist
 
@@ -230,3 +236,13 @@ A contract using FHE operations may be missing `ZamaBscConfig` inheritance. Both
 ### Frontend type/build failures
 
 Run `npm run check` first. For contract TypeScript issues, run `npm run contracts:typecheck`.
+
+### Added access and revert tests
+
+22. **non-participant decrypts nothing** (payment, run total, funded flag, unclaimed amount).
+23. **a recipient cannot decrypt another recipient's payment or any run-level value.**
+24. **authorized parties can decrypt**: recipient and administrator the payment; administrator the total, flag and unclaimed amount.
+25. **input validation**: duplicate recipient, zero-address recipient, payment after approval, approving an empty run.
+26. **every administrator-only function reverts** for an outsider and for a recipient.
+27. **claim before `openClaims` reverts**, even after funding was submitted.
+28. **double claim, claim after the deadline, cancel after `openClaims` and early reclaim all revert.**

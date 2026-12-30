@@ -2,7 +2,7 @@
 
 ## Context
 
-PayFlow Private is built for the **Zama Developer Program** confidential finance track on **BNB Chain**. The project demonstrates a real-world use of Zama FHEVM on BNB Smart Chain testnet: confidential payroll with encrypted payment amounts, recipient-scoped access, and confidential token settlement.
+PayFlow Private is built for the **Zama Developer Program** confidential finance track on **BNB Chain**. The project demonstrates a real-world use of Zama FHEVM on BNB Smart Chain testnet: confidential payroll with encrypted payment amounts, ACL-enforced access (contract, recipient and administrator), and confidential token settlement.
 
 References used during implementation are listed in [docs/zama-sources.md](docs/zama-sources.md), including Zama's confidential contract tutorials, ACL guide, encrypted inputs guide, SDK docs, and BNB Developer Program context.
 

@@ -233,7 +233,7 @@ function DocsPage() {
               <p>Encryption is the product, not a visual overlay. The frontend makes the boundary legible while the contract enforces it.</p>
               <div className="dp-card-grid">
                 <DocCard icon={<ShieldCheck size={19} />} title="Encrypted amounts" copy="Payment values remain encrypted in contract storage and masked in public views." />
-                <DocCard icon={<KeyRound size={19} />} title="Recipient-scoped access" copy="Only wallets authorized by the contract ACL can decrypt a payment: the contract, the recipient and the administrator." />
+                <DocCard icon={<KeyRound size={19} />} title="ACL-enforced access" copy="Only wallets authorized by the contract ACL can decrypt a payment: the contract, the recipient and the administrator." />
                 <DocCard icon={<CheckCircle2 size={19} />} title="Duplicate-claim protection" copy="Claim state is recorded before settlement and a second claim is rejected." />
                 <DocCard icon={<ReceiptText size={19} />} title="Public lifecycle" copy="Draft, Approved, Funded, Completed, Cancelled and Expired states stay legible onchain." />
                 <DocCard icon={<Banknote size={19} />} title="Confidential settlement" copy="Funding and claims move encrypted value through an ERC-7984 token adapter." />
