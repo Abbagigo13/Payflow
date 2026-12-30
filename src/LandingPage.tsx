@@ -424,7 +424,7 @@ function LandingPage() {
               <div className="lp-terminal-body">
                 <div><span className="lp-term-prompt">$</span><span>npm ci</span></div>
                 <div><span className="lp-term-prompt">$</span><span>npm run contracts:test</span></div>
-                <div className="lp-term-output"><CheckCircle2 size={13} /> 11 passing</div>
+                <div className="lp-term-output"><CheckCircle2 size={13} /> 28 passing</div>
                 <div><span className="lp-term-prompt">$</span><span>npm run dev</span></div>
                 <div className="lp-term-output"><span className="lp-live-dot" /> localhost:5173</div>
               </div>

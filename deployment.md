@@ -84,7 +84,7 @@ npm run contracts:build
 npm run contracts:test
 ```
 
-Confirm `11 passing` (or the current suite count) for contract tests.
+Confirm `28 passing` (or the current suite count) for contract tests.
 
 ## Deployment steps
 

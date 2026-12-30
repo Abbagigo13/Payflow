@@ -561,4 +561,148 @@ void describe('PrivatePayroll', async function () {
     await payroll.write.reclaimUnclaimed([0n])
     assert.equal(await clearBalance(token, administrator.account.address), 6_000n)
   })
+
+  const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000' as const
+
+  /** One funded run with two recipients (4000 and 6000), claims open. */
+  async function fundedTwoRecipientRun() {
+    const payroll = await deploy()
+    const amountA = await encryptedAmount(payroll.address, administrator.account.address, 4000)
+    const amountB = await encryptedAmount(payroll.address, administrator.account.address, 6000)
+    await payroll.write.createPayrollRun()
+    await payroll.write.addPayment([0n, recipientA.account.address, amountA.externalEuint64, amountA.inputProof])
+    await payroll.write.addPayment([0n, recipientB.account.address, amountB.externalEuint64, amountB.inputProof])
+    await payroll.write.approvePayrollRun([0n])
+    await fundAndOpen(payroll, 0n)
+    return payroll
+  }
+
+  async function asWallet(payroll: PayrollContract, wallet: typeof outsider) {
+    return viem.getContractAt('PrivatePayroll', payroll.address, { client: { wallet } })
+  }
+
+  it('lets a non-participant decrypt neither a payment, the run total, the funded flag nor the unclaimed amount', async function () {
+    const payroll = await fundedTwoRecipientRun()
+    const payment = (await payroll.read.getEncryptedPayment([0n, recipientA.account.address])) as `0x${string}`
+    const total = (await payroll.read.getEncryptedTotal([0n])) as `0x${string}`
+    const flag = (await payroll.read.getFundedFlag([0n])) as `0x${string}`
+    const unclaimed = (await payroll.read.getEncryptedUnclaimed([0n])) as `0x${string}`
+    const userAddress = outsider.account.address
+
+    await assert.rejects(fhevm.helpers.decryptUint64({ euint64: payment, contractAddress: payroll.address, userAddress }))
+    await assert.rejects(fhevm.helpers.decryptUint64({ euint64: total, contractAddress: payroll.address, userAddress }))
+    await assert.rejects(fhevm.helpers.decryptBool({ ebool: flag, contractAddress: payroll.address, userAddress }))
+    await assert.rejects(fhevm.helpers.decryptUint64({ euint64: unclaimed, contractAddress: payroll.address, userAddress }))
+  })
+
+  it('lets a recipient decrypt neither another recipient payment nor the run-level values', async function () {
+    const payroll = await fundedTwoRecipientRun()
+    const paymentB = (await payroll.read.getEncryptedPayment([0n, recipientB.account.address])) as `0x${string}`
+    const total = (await payroll.read.getEncryptedTotal([0n])) as `0x${string}`
+    const flag = (await payroll.read.getFundedFlag([0n])) as `0x${string}`
+    const unclaimed = (await payroll.read.getEncryptedUnclaimed([0n])) as `0x${string}`
+    const userAddress = recipientA.account.address
+
+    await assert.rejects(fhevm.helpers.decryptUint64({ euint64: paymentB, contractAddress: payroll.address, userAddress }))
+    await assert.rejects(fhevm.helpers.decryptUint64({ euint64: total, contractAddress: payroll.address, userAddress }))
+    await assert.rejects(fhevm.helpers.decryptBool({ ebool: flag, contractAddress: payroll.address, userAddress }))
+    await assert.rejects(fhevm.helpers.decryptUint64({ euint64: unclaimed, contractAddress: payroll.address, userAddress }))
+  })
+
+  it('lets the recipient and the administrator decrypt a payment, and the administrator the run-level values', async function () {
+    const payroll = await fundedTwoRecipientRun()
+    const admin = administrator.account.address
+
+    assert.equal(await clearPayment(payroll, 0n, recipientA.account.address), 4000n)
+    assert.equal(await clearPayment(payroll, 0n, recipientB.account.address), 6000n)
+    const paymentA = (await payroll.read.getEncryptedPayment([0n, recipientA.account.address])) as `0x${string}`
+    assert.equal(
+      await fhevm.helpers.decryptUint64({ euint64: paymentA, contractAddress: payroll.address, userAddress: admin }),
+      4000n,
+    )
+
+    const total = (await payroll.read.getEncryptedTotal([0n])) as `0x${string}`
+    assert.equal(await fhevm.helpers.decryptUint64({ euint64: total, contractAddress: payroll.address, userAddress: admin }), 10_000n)
+    assert.equal(await clearFundedFlag(payroll, 0n, admin), true)
+    const unclaimed = (await payroll.read.getEncryptedUnclaimed([0n])) as `0x${string}`
+    assert.equal(await fhevm.helpers.decryptUint64({ euint64: unclaimed, contractAddress: payroll.address, userAddress: admin }), 10_000n)
+  })
+
+  it('rejects a duplicate recipient, a zero-address recipient, a payment after approval and approving an empty run', async function () {
+    const payroll = await deploy()
+    const encrypted = await encryptedAmount(payroll.address, administrator.account.address, 1000)
+
+    await payroll.write.createPayrollRun()
+    await assert.rejects(() => payroll.write.approvePayrollRun([0n]), /InvalidStatus/)
+
+    await assert.rejects(
+      () => payroll.write.addPayment([0n, ZERO_ADDRESS, encrypted.externalEuint64, encrypted.inputProof]),
+      /InvalidRecipient/,
+    )
+
+    await payroll.write.addPayment([0n, recipientA.account.address, encrypted.externalEuint64, encrypted.inputProof])
+    await assert.rejects(
+      () => payroll.write.addPayment([0n, recipientA.account.address, encrypted.externalEuint64, encrypted.inputProof]),
+      /DuplicateRecipient/,
+    )
+
+    await payroll.write.approvePayrollRun([0n])
+    await assert.rejects(
+      () => payroll.write.addPayment([0n, recipientB.account.address, encrypted.externalEuint64, encrypted.inputProof]),
+      /InvalidStatus/,
+    )
+  })
+
+  it('reverts every administrator-only function for a non-administrator', async function () {
+    const payroll = await deploy()
+    const encrypted = await encryptedAmount(payroll.address, administrator.account.address, 1000)
+    await payroll.write.createPayrollRun()
+    await payroll.write.addPayment([0n, recipientA.account.address, encrypted.externalEuint64, encrypted.inputProof])
+    await payroll.write.approvePayrollRun([0n])
+
+    const asOutsider = await asWallet(payroll, outsider)
+    const asRecipient = await asWallet(payroll, recipientA)
+    const calls: Array<[string, (contract: typeof asOutsider) => Promise<unknown>]> = [
+      ['createPayrollRun', (contract) => contract.write.createPayrollRun()],
+      ['addPayment', (contract) => contract.write.addPayment([0n, recipientB.account.address, encrypted.externalEuint64, encrypted.inputProof])],
+      ['approvePayrollRun', (contract) => contract.write.approvePayrollRun([0n])],
+      ['fundPayrollRun', (contract) => contract.write.fundPayrollRun([0n, FUNDING_REF])],
+      ['openClaims', (contract) => contract.write.openClaims([0n])],
+      ['reclaimUnclaimed', (contract) => contract.write.reclaimUnclaimed([0n])],
+      ['cancelPayrollRun', (contract) => contract.write.cancelPayrollRun([0n])],
+    ]
+    for (const [name, call] of calls) {
+      await assert.rejects(() => call(asOutsider), /NotAdministrator/, `${name} must revert for an outsider`)
+      await assert.rejects(() => call(asRecipient), /NotAdministrator/, `${name} must revert for a recipient`)
+    }
+  })
+
+  it('rejects a claim before claims are opened, even after funding was submitted', async function () {
+    const payroll = await deploy()
+    const encrypted = await encryptedAmount(payroll.address, administrator.account.address, 2000)
+    await payroll.write.createPayrollRun()
+    await payroll.write.addPayment([0n, recipientA.account.address, encrypted.externalEuint64, encrypted.inputProof])
+    await payroll.write.approvePayrollRun([0n])
+    const asRecipient = await asWallet(payroll, recipientA)
+
+    await assert.rejects(() => asRecipient.write.claim([0n]), /InvalidStatus/)
+    await payroll.write.fundPayrollRun([0n, FUNDING_REF])
+    await assert.rejects(() => asRecipient.write.claim([0n]), /InvalidStatus/)
+    assert.equal(await payroll.read.hasClaimed([0n, recipientA.account.address]), false)
+  })
+
+  it('rejects a double claim, a claim after the deadline, cancelling after claims opened and an early reclaim', async function () {
+    const payroll = await fundedTwoRecipientRun()
+    const asA = await asWallet(payroll, recipientA)
+    const asB = await asWallet(payroll, recipientB)
+
+    await assert.rejects(() => payroll.write.cancelPayrollRun([0n]), /InvalidStatus/)
+    await assert.rejects(() => payroll.write.reclaimUnclaimed([0n]), /ClaimWindowOpen/)
+
+    await asA.write.claim([0n])
+    await assert.rejects(() => asA.write.claim([0n]), /AlreadyClaimed/)
+
+    await increaseTime(91 * 86_400)
+    await assert.rejects(() => asB.write.claim([0n]), /ClaimWindowClosed/)
+  })
 })
