@@ -23,6 +23,15 @@ const DEFAULT_TOKEN = '0xbD875FBC6048461f703691793049Da082CeF9e78'
 const DEFAULT_DEPLOY_BLOCK = '151290272'
 const EXPLORER = 'https://testnet.bscscan.com'
 
+// Load .env.local / .env when present, so the same RPC URL as the app is used (Node 20.12+).
+for (const file of ['.env.local', '.env']) {
+  try {
+    process.loadEnvFile(file)
+  } catch {
+    /* the file does not exist */
+  }
+}
+
 const runArg = process.argv.slice(2).find((arg) => /^\d+$/.test(arg))
 if (runArg === undefined) {
   console.error('Usage: npm run evidence -- <runId>')
@@ -33,19 +42,24 @@ const runId = Number(runArg)
 const contractAddress = (process.env.VITE_PAYFLOW_PAYROLL_ADDRESS || DEFAULT_CONTRACT) as Address
 const tokenAddress = process.env.VITE_PAYFLOW_CONFIDENTIAL_TOKEN_ADDRESS || DEFAULT_TOKEN
 const floorBlock = BigInt(process.env.VITE_PAYFLOW_DEPLOY_BLOCK || DEFAULT_DEPLOY_BLOCK)
-const rpcUrls = [
+const rpcUrls = [...new Set([
   process.env.VITE_BNB_TESTNET_RPC_URL,
+  process.env.VITE_BNB_TESTNET_RPC_URL_2,
+  process.env.VITE_BNB_TESTNET_RPC_URL_3,
   'https://data-seed-prebsc-1-s1.binance.org:8545',
   'https://bsc-testnet-rpc.publicnode.com',
-].filter((url): url is string => Boolean(url))
+  'https://data-seed-prebsc-2-s1.binance.org:8545',
+].map((url) => url?.trim()).filter((url): url is string => Boolean(url)))]
 
+// One client per RPC, so a node that has pruned old history is skipped for that request.
+const clients = rpcUrls.map((url) => createPublicClient({ chain: bscTestnet, transport: http(url, { retryCount: 1 }) }) as PublicClient)
 const client = createPublicClient({
   chain: bscTestnet,
-  transport: fallback(rpcUrls.map((url) => http(url, { retryCount: 2 }))),
+  transport: fallback(rpcUrls.map((url) => http(url, { retryCount: 1 }))),
 }) as PublicClient
 
 const snapshot = await readRunSnapshot(client, contractAddress, runId)
-const scan = await readRunEvents(client, contractAddress, runId, snapshot.createdAt, undefined, floorBlock)
+const scan = await readRunEvents(clients, contractAddress, runId, snapshot.createdAt, undefined, floorBlock)
 
 const targets: Array<{ label: string; address: Address }> = [
   { label: 'Administrator', address: snapshot.administrator },
@@ -73,6 +87,7 @@ const text = formatEvidence({
   fundingSubmitted: snapshot.fundingSubmitted,
   claimDeadline: snapshot.claimDeadline,
   events: scan.events,
+  failedRanges: scan.failedRanges,
   recipients: snapshot.recipients,
   checks,
 })
@@ -80,4 +95,5 @@ const text = formatEvidence({
 mkdirSync('docs', { recursive: true })
 writeFileSync('docs/evidence.md', text)
 console.log(`Wrote docs/evidence.md for run ${runId} (${scan.events.length} events, ${snapshot.recipients.length} recipients).`)
-if (!scan.complete) console.log('Note: the event scan did not reach the latest block; older runs may need a larger scan range.')
+if (scan.failedRanges > 0) console.log(`Warning: ${scan.failedRanges} block range(s) could not be read. Your RPC no longer serves that history. Set VITE_BNB_TESTNET_RPC_URL in .env.local to an archive-capable endpoint (for example an Alchemy BNB testnet URL) and run again.`)
+else if (!scan.complete) console.log('Note: the event scan did not reach the latest block; older runs may need a larger scan range.')

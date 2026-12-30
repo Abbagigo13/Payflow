@@ -52,6 +52,7 @@ export default function VerifyPage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
+  const [scanError, setScanError] = useState(false)
 
   const load = useCallback(async (id: number) => {
     if (!contractAddress) return
@@ -59,16 +60,23 @@ export default function VerifyPage() {
     setError(null)
     setSnapshot(null)
     setScan(null)
+    setScanError(false)
+    let next: RunSnapshot
     try {
-      const next = await readRunSnapshot(publicClient, contractAddress, id)
-      setSnapshot(next)
-      setLoading(false)
-      setProgress('Scanning events…')
-      setScan(await readRunEvents(publicClient, contractAddress, id, next.createdAt, (done, total) => setProgress(`Scanning events… ${done} of ${total} block ranges`)))
+      next = await readRunSnapshot(publicClient, contractAddress, id)
     } catch {
       setError(`Run ${id} could not be read. It may not exist yet, or the network is busy.`)
-    } finally {
       setLoading(false)
+      return
+    }
+    setSnapshot(next)
+    setLoading(false)
+    setProgress('Scanning events…')
+    try {
+      setScan(await readRunEvents(publicClient, contractAddress, id, next.createdAt, (done, total) => setProgress(`Scanning events… ${done} of ${total} block ranges`)))
+    } catch {
+      setScanError(true)
+    } finally {
       setProgress(null)
     }
   }, [contractAddress, publicClient])
@@ -148,7 +156,8 @@ export default function VerifyPage() {
                 <h2 id="vp-events-title">Event timeline</h2>
                 <p className="vp-banner">No amounts are shown because none are public.</p>
                 {progress && <p className="vp-muted" role="status">{progress}</p>}
-                {scan && !scan.complete && <p className="vp-muted">Showing events up to block {scan.toBlock.toString()}. Newer events may exist beyond the scanned range.</p>}
+                {(scanError || (scan && scan.failedRanges > 0)) && <p className="vp-error" role="alert">Some event history could not be loaded. Public RPC nodes prune old blocks, so older events may be missing here. The run data above is read directly from the contract and is not affected. To see the full history, set <code>VITE_BNB_TESTNET_RPC_URL</code> to an archive-capable endpoint.</p>}
+                {scan && !scan.complete && scan.failedRanges === 0 && <p className="vp-muted">Showing events up to block {scan.toBlock.toString()}. Newer events may exist beyond the scanned range.</p>}
                 {scan && scan.events.length === 0 && <p className="vp-muted">No events found in the scanned range (blocks {scan.fromBlock.toString()} to {scan.toBlock.toString()}).</p>}
                 {scan && scan.events.length > 0 && (
                   <div className="vp-table-scroll">

@@ -244,35 +244,57 @@ const EVENT_WINDOW_BLOCKS = 2000n
 const EVENT_MAX_WINDOWS = 300
 
 /** Newest block whose timestamp is at or before `timestamp`, searched between `low` and `high`. */
-async function blockAtOrBefore(publicClient: PublicClient, timestamp: number, low: bigint, high: bigint): Promise<bigint> {
+async function blockAtOrBefore(clients: PublicClient[], timestamp: number, low: bigint, high: bigint): Promise<bigint> {
   let lo = low
   let hi = high
   while (lo < hi) {
     const mid = (lo + hi + 1n) / 2n
-    const block = await withRetry(() => publicClient.getBlock({ blockNumber: mid }))
+    const block = await withClients(clients, (client) => client.getBlock({ blockNumber: mid }))
     if (Number(block.timestamp) <= timestamp) lo = mid
     else hi = mid - 1n
   }
   return lo
 }
 
-export type EventScan = { events: RunEvent[]; fromBlock: bigint; toBlock: bigint; complete: boolean }
+export type EventScan = {
+  events: RunEvent[]
+  fromBlock: bigint
+  toBlock: bigint
+  /** True only when the scan reached the latest block and every block range was read. */
+  complete: boolean
+  /** Block ranges no RPC could serve. Public nodes prune old history, so this is usually an RPC limit. */
+  failedRanges: number
+}
+
+/** Tries each client in turn and returns the first answer. Public nodes differ in how much history they keep. */
+async function withClients<T>(clients: PublicClient[], fn: (client: PublicClient) => Promise<T>): Promise<T> {
+  let lastError: unknown
+  for (const client of clients) {
+    try {
+      return await withRetry(() => fn(client), 1)
+    } catch (error) {
+      lastError = error
+    }
+  }
+  throw lastError
+}
 
 /** Events of one run, scanned in bounded windows from the run's creation block. Never starts at block 0. */
 export async function readRunEvents(
-  publicClient: PublicClient,
+  publicClient: PublicClient | PublicClient[],
   contractAddress: Address,
   runId: number,
   createdAt: number,
   onProgress?: (scanned: number, total: number) => void,
   floorBlock?: bigint,
 ): Promise<EventScan> {
-  const latest = await withRetry(() => publicClient.getBlockNumber())
+  const clients = Array.isArray(publicClient) ? publicClient : [publicClient]
+  const latest = await withClients(clients, (client) => client.getBlockNumber())
   const floor = floorBlock ?? deployBlock()
   let start = floor
   if (createdAt > 0 && latest > floor) {
     try {
-      start = await blockAtOrBefore(publicClient, createdAt, floor, latest)
+      start = await blockAtOrBefore(clients, createdAt, floor, latest)
     } catch {
       start = floor
     }
@@ -284,21 +306,28 @@ export async function readRunEvents(
     const to = cursor + EVENT_WINDOW_BLOCKS - 1n
     windows.push({ from: cursor, to: to > latest ? latest : to })
   }
-  const complete = windows.length === 0 || windows[windows.length - 1].to >= latest
+  const reachedLatest = windows.length === 0 || windows[windows.length - 1].to >= latest
 
   let done = 0
-  const batches = await mapWithConcurrency(windows, 4, async (range) => {
-    const logs = await withRetry(() => publicClient.getContractEvents({
-      address: contractAddress,
-      abi: privatePayrollAbi,
-      fromBlock: range.from,
-      toBlock: range.to,
-    }))
-    done += 1
-    onProgress?.(done, windows.length)
-    const typed = logs as unknown as Array<{ eventName: string; args: { runId?: bigint; recipient?: Address }; blockNumber: bigint; logIndex: number; transactionHash: Hash }>
-    // Every payroll event carries the run id; keep only this run's events.
-    return typed.filter((log) => log.args.runId === BigInt(runId))
+  let failedRanges = 0
+  type RawLog = { eventName: string; args: { runId?: bigint; recipient?: Address }; blockNumber: bigint; logIndex: number; transactionHash: Hash }
+  const batches = await mapWithConcurrency(windows, 4, async (range): Promise<RawLog[]> => {
+    try {
+      const logs = await withClients(clients, (client) => client.getContractEvents({
+        address: contractAddress,
+        abi: privatePayrollAbi,
+        fromBlock: range.from,
+        toBlock: range.to,
+      }))
+      // Every payroll event carries the run id; keep only this run's events.
+      return (logs as unknown as RawLog[]).filter((log) => log.args.runId === BigInt(runId))
+    } catch {
+      failedRanges += 1
+      return []
+    } finally {
+      done += 1
+      onProgress?.(done, windows.length)
+    }
   })
 
   const logs = batches.flat().sort((a, b) => Number(a.blockNumber - b.blockNumber) || a.logIndex - b.logIndex)
@@ -306,7 +335,7 @@ export async function readRunEvents(
   const timestamps = new Map<bigint, number>()
   await mapWithConcurrency(blockNumbers, 4, async (blockNumber) => {
     try {
-      const block = await withRetry(() => publicClient.getBlock({ blockNumber }))
+      const block = await withClients(clients, (client) => client.getBlock({ blockNumber }))
       timestamps.set(blockNumber, Number(block.timestamp))
     } catch {
       /* a missing timestamp only hides the time column */
@@ -325,6 +354,7 @@ export async function readRunEvents(
     })),
     fromBlock,
     toBlock: latest,
-    complete,
+    complete: reachedLatest && failedRanges === 0,
+    failedRanges,
   }
 }

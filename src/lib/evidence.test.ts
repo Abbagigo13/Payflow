@@ -44,6 +44,11 @@ describe('formatEvidence', () => {
     expect(text).toContain('claims not open')
   })
 
+  it('warns when part of the event history could not be read', () => {
+    expect(formatEvidence({ ...base, failedRanges: 3 })).toContain('3 block range(s) could not be read')
+    expect(formatEvidence({ ...base, failedRanges: 0 })).not.toContain('Warning')
+  })
+
   it('escapes table separators in labels', () => {
     const text = formatEvidence({ ...base, checks: [{ ...base.checks[0], rows: [{ id: 'x', label: 'a|b', handle: '0x01', state: 'unset' }] }] })
     expect(text).toContain('a\\|b')

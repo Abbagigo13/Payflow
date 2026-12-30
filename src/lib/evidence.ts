@@ -22,6 +22,8 @@ export type EvidenceInput = {
   fundingSubmitted: boolean
   claimDeadline: number
   events: EvidenceEvent[]
+  /** Block ranges no RPC could serve. When above 0 the event list may be missing entries. */
+  failedRanges?: number
   recipients: Array<{ address: string; claimed: boolean; handle: string }>
   checks: EvidenceAccessCheck[]
 }
@@ -47,6 +49,9 @@ export function formatEvidence(input: EvidenceInput): string {
   lines.push(`- Funding submitted: ${input.fundingSubmitted ? 'yes' : 'no'}`)
   lines.push(`- Claim deadline: ${input.claimDeadline > 0 ? new Date(input.claimDeadline * 1000).toISOString() : 'claims not open'}`, '')
   lines.push('## Events', '')
+  if (input.failedRanges && input.failedRanges > 0) {
+    lines.push(`> Warning: ${input.failedRanges} block range(s) could not be read because the RPC no longer serves that history. The list below may be missing events. Re-run with an archive-capable RPC in VITE_BNB_TESTNET_RPC_URL.`, '')
+  }
   if (input.events.length === 0) {
     lines.push('No events were found in the scanned range.', '')
   } else {
