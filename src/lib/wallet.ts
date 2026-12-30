@@ -10,6 +10,8 @@ type InjectedEthereum = {
   isOkxWallet?: boolean
   isSubWallet?: boolean
   isPhantom?: boolean
+  isRabby?: boolean
+  isBraveWallet?: boolean
 }
 
 export type Eip6963ProviderInfo = {
@@ -20,6 +22,7 @@ export type Eip6963ProviderInfo = {
 }
 
 export type DiscoveredWallet = {
+  id: WalletId
   provider: InjectedEthereum
   info?: Eip6963ProviderInfo
 }
@@ -41,15 +44,31 @@ declare global {
   }
 }
 
-export type WalletId = 'okx' | 'metamask' | 'subwallet' | 'phantom' | 'walletconnect'
+export type KnownWalletId = 'okx' | 'metamask' | 'rabby' | 'subwallet' | 'phantom' | 'walletconnect'
 
-export const walletLabels: Record<WalletId, string> = {
+/** A curated wallet, or any other wallet that announced itself through EIP-6963 (`eip6963:<rdns>`). */
+export type WalletId = KnownWalletId | `eip6963:${string}`
+
+export const walletLabels: Record<KnownWalletId, string> = {
   okx: 'OKX Wallet',
   metamask: 'MetaMask',
+  rabby: 'Rabby Wallet',
   subwallet: 'SubWallet',
   phantom: 'Phantom',
   walletconnect: 'WalletConnect',
 }
+
+/** Where to get each curated browser wallet. */
+export const walletInstallUrls: Partial<Record<KnownWalletId, string>> = {
+  okx: 'https://www.okx.com/web3',
+  metamask: 'https://metamask.io/download',
+  rabby: 'https://rabby.io',
+  subwallet: 'https://subwallet.app',
+  phantom: 'https://phantom.com/download',
+}
+
+/** Display order of the curated wallets. */
+export const knownWalletOrder: KnownWalletId[] = ['okx', 'metamask', 'rabby', 'subwallet', 'phantom']
 
 export type WalletConnection = {
   mode: 'wallet' | 'demo'
@@ -74,14 +93,16 @@ export function createPayflowPublicClient(): PublicClient {
   })
 }
 
-function walletIdFromInfo(info: Eip6963ProviderInfo): WalletId | undefined {
+/** Maps an EIP-6963 announcement to one of our wallet ids. Unknown wallets keep their own reverse-DNS id. */
+export function walletIdFromInfo(info: Pick<Eip6963ProviderInfo, 'rdns' | 'name'>): WalletId {
   const rdns = info.rdns.toLowerCase()
   const name = info.name.toLowerCase()
+  if (rdns.includes('rabby') || name.includes('rabby')) return 'rabby'
   if (rdns.includes('okx') || rdns.includes('okex') || name.includes('okx')) return 'okx'
   if (rdns === 'io.metamask' || rdns.includes('metamask') || name.includes('metamask')) return 'metamask'
   if (rdns.includes('subwallet') || name.includes('subwallet')) return 'subwallet'
   if (rdns.includes('phantom') || name.includes('phantom')) return 'phantom'
-  return undefined
+  return `eip6963:${rdns || name}`
 }
 
 export async function discoverWalletProviders(timeoutMs = 250): Promise<Map<WalletId, DiscoveredWallet>> {
@@ -92,7 +113,7 @@ export async function discoverWalletProviders(timeoutMs = 250): Promise<Map<Wall
     const detail = (event as CustomEvent<Eip6963ProviderDetail>).detail
     if (!detail?.provider || !detail.info) return
     const id = walletIdFromInfo(detail.info)
-    if (id && !providers.has(id)) providers.set(id, { provider: detail.provider, info: detail.info })
+    if (!providers.has(id)) providers.set(id, { id, provider: detail.provider, info: detail.info })
   }
 
   window.addEventListener('eip6963:announceProvider', onAnnounce)
@@ -101,20 +122,26 @@ export async function discoverWalletProviders(timeoutMs = 250): Promise<Map<Wall
   await new Promise<void>((resolve) => window.setTimeout(resolve, timeoutMs))
   window.removeEventListener('eip6963:announceProvider', onAnnounce)
 
+  // Wallet-specific globals that exist even in older versions without EIP-6963.
   if (!providers.has('okx')) {
     const okx = window.okxwallet ?? (window.ethereum?.isOkxWallet ? window.ethereum : undefined)
-    if (okx) providers.set('okx', { provider: okx })
-  }
-  if (!providers.has('metamask') && window.ethereum?.isMetaMask) {
-    providers.set('metamask', { provider: window.ethereum })
+    if (okx) providers.set('okx', { id: 'okx', provider: okx })
   }
   if (!providers.has('subwallet')) {
     const subwallet = window.SubWallet ?? (window.ethereum?.isSubWallet ? window.ethereum : undefined)
-    if (subwallet) providers.set('subwallet', { provider: subwallet })
+    if (subwallet) providers.set('subwallet', { id: 'subwallet', provider: subwallet })
   }
   if (!providers.has('phantom')) {
     const phantom = window.phantom?.ethereum ?? (window.ethereum?.isPhantom ? window.ethereum : undefined)
-    if (phantom) providers.set('phantom', { provider: phantom })
+    if (phantom) providers.set('phantom', { id: 'phantom', provider: phantom })
+  }
+
+  // The shared `window.ethereum` flags are unreliable: Rabby and Brave also set `isMetaMask`. Use them only when no
+  // wallet announced itself, and check for Rabby before MetaMask.
+  const injected = window.ethereum
+  if (providers.size === 0 && injected) {
+    if (injected.isRabby) providers.set('rabby', { id: 'rabby', provider: injected })
+    else if (injected.isMetaMask && !injected.isBraveWallet) providers.set('metamask', { id: 'metamask', provider: injected })
   }
 
   return providers
@@ -127,7 +154,9 @@ async function resolveWalletProvider(walletId: WalletId): Promise<InjectedEthere
   const providers = await discoverWalletProviders()
   const discovered = providers.get(walletId)
   if (!discovered) {
-    throw new Error(`${walletLabels[walletId]} was not detected in this browser. Install the extension and refresh.`)
+    const label = walletId in walletLabels ? walletLabels[walletId as KnownWalletId] : 'That wallet'
+    const url = walletInstallUrls[walletId as KnownWalletId]
+    throw new Error(`${label} was not detected in this browser. ${url ? `Install it from ${url} and refresh this page.` : 'Install the extension and refresh this page.'}`)
   }
   return discovered.provider
 }
