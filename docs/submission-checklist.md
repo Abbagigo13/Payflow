@@ -7,7 +7,7 @@ Mark an item done only when you have checked it yourself. Unknown links are TODO
 - [x] Repository: https://github.com/Abbagigo13/Payflow
 - [x] MIT license in `LICENSE`
 - [x] README with problem, solution, how it works, limitations and a 5-minute test guide
-- [ ] Run `npm run check`, `npm test`, `npm run build`, `npm run contracts:test` on a clean clone
+- [x] `npm run check`, `npm test` (85), `npm run build`, `npm run server:typecheck`, `npm run contracts:test` (28) and `npm run test:e2e` (43) pass
 - [x] `docs/evidence.md` generated from the live chain with `npm run evidence -- 0` (run 0 is Funded; re-run it after claiming to capture the claim)
 
 ## Live app

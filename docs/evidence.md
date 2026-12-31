@@ -1,6 +1,6 @@
 # PayFlow Private: evidence for run 0
 
-Generated: 2026-12-30T09:06:31.597Z
+Generated: 2026-12-31T20:36:08.933Z
 
 Everything below was read from BNB Smart Chain testnet. No payment amounts appear because none are public.
 
@@ -11,9 +11,9 @@ Everything below was read from BNB Smart Chain testnet. No payment amounts appea
 
 ## Run
 
-- Status: Funded
+- Status: Completed
 - Recipients: 1
-- Claimed: 0 of 1
+- Claimed: 1 of 1
 - Funding submitted: yes
 - Claim deadline: 2027-03-29T11:20:56.000Z
 
@@ -26,12 +26,14 @@ Everything below was read from BNB Smart Chain testnet. No payment amounts appea
 | Payroll run approved | 151292471 | 2026-12-29T11:19:21.000Z | [0x18427f0f13c27e3afc8ce2b00fc8539fb7e13c21ec4dfa2bf0406abafeca6fcc](https://testnet.bscscan.com/tx/0x18427f0f13c27e3afc8ce2b00fc8539fb7e13c21ec4dfa2bf0406abafeca6fcc) |
 | Funding submitted | 151292587 | 2026-12-29T11:20:13.000Z | [0xaa762bc0ad7c4f5d70c94f4b79407e6d24db2ee84cb30e577d54d54aee814aee](https://testnet.bscscan.com/tx/0xaa762bc0ad7c4f5d70c94f4b79407e6d24db2ee84cb30e577d54d54aee814aee) |
 | Payroll run funded | 151292682 | 2026-12-29T11:20:56.000Z | [0x81bb721b4007660c607f476fd91041646741020740f00fe9754f54a74e4f52fa](https://testnet.bscscan.com/tx/0x81bb721b4007660c607f476fd91041646741020740f00fe9754f54a74e4f52fa) |
+| Payment claimed | 151479240 | 2026-12-30T10:42:54.000Z | [0xb2a93326e5dba541fd075d4598f6f95eea6c6b3846199a2092c65bf5a3a77289](https://testnet.bscscan.com/tx/0xb2a93326e5dba541fd075d4598f6f95eea6c6b3846199a2092c65bf5a3a77289) |
+| Payroll run completed | 151479240 | 2026-12-30T10:42:54.000Z | [0xb2a93326e5dba541fd075d4598f6f95eea6c6b3846199a2092c65bf5a3a77289](https://testnet.bscscan.com/tx/0xb2a93326e5dba541fd075d4598f6f95eea6c6b3846199a2092c65bf5a3a77289) |
 
 ## Encrypted payment handles
 
 | Recipient | Claimed | Payment handle |
 | --- | --- | --- |
-| [0x6170873349c100A2C23f9C51383a6aA7b16Aa17C](https://testnet.bscscan.com/address/0x6170873349c100A2C23f9C51383a6aA7b16Aa17C) | false | `0x54045b23e2b47d0889975569ef1bca84bb1ef19e0f0000000000000000610500` |
+| [0x6170873349c100A2C23f9C51383a6aA7b16Aa17C](https://testnet.bscscan.com/address/0x6170873349c100A2C23f9C51383a6aA7b16Aa17C) | true | `0x54045b23e2b47d0889975569ef1bca84bb1ef19e0f0000000000000000610500` |
 
 ## Access checks (Zama ACL `persistAllowed`)
 
@@ -62,7 +64,7 @@ Everything below was read from BNB Smart Chain testnet. No payment amounts appea
 | Funded flag | can decrypt | yes |
 | Unclaimed amount | can decrypt | yes |
 
-### Random address (other): `0xf4678f1465c553593403c7b00951b568db7279f4`
+### Random address (other): `0xcb37848c41f6636b176acde3f4cbe48e0b15f860`
 
 | Encrypted value | Result | Matches design |
 | --- | --- | --- |

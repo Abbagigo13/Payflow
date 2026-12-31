@@ -982,3 +982,5 @@ img { height: auto; }
 .lp-page .lp-brand { color: #fff; }
 .lp-page a.lp-btn-accent { color: #fff; }
 .lp-page .lp-header-link { color: rgba(255, 255, 255, .7); }
+
+.route-loading { min-height: 100vh; background: #f7f4f0; }

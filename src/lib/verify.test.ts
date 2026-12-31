@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
+import type { PublicClient } from 'viem'
 import {
   ACL_ADDRESS,
   buildRunHandles,
   classifyAddress,
+  fetchRunLogs,
+  isRangeLimitError,
   mapAccessResults,
   mapDecryptError,
   parseRunParam,
@@ -135,5 +138,57 @@ describe('mapDecryptError', () => {
 describe('shortHandle', () => {
   it('shortens long handles', () => {
     expect(shortHandle(h(255))).toMatch(/^0x[0-9a-f]{8}…[0-9a-f]{6}$/)
+  })
+})
+
+describe('isRangeLimitError', () => {
+  it('spots range and result limits', () => {
+    expect(isRangeLimitError(new Error('block range too large, max 5000'))).toBe(true)
+    expect(isRangeLimitError(new Error('query returned more than 10000 results'))).toBe(true)
+    expect(isRangeLimitError(new Error('query exceeds max block range 10000'))).toBe(true)
+    expect(isRangeLimitError(new Error('Log response size exceeded. Use a 2K block range'))).toBe(true)
+  })
+  it('does not treat pruned history or network errors as range limits', () => {
+    expect(isRangeLimitError(new Error('pruned history unavailable'))).toBe(false)
+    expect(isRangeLimitError(new Error('Failed to fetch'))).toBe(false)
+    expect(isRangeLimitError(new Error('limit exceeded'))).toBe(false)
+  })
+})
+
+describe('fetchRunLogs', () => {
+  const topic = `0x${'0'.padStart(64, '0')}` as `0x${string}`
+  const address = '0xa74f431270ca7472192b92d0581bb36a95af717c' as const
+  function clientWith(limit: bigint, calls: Array<[bigint, bigint]>) {
+    return {
+      request: async ({ params }: { params: Array<{ fromBlock: `0x${string}`; toBlock: `0x${string}` }> }) => {
+        const from = BigInt(params[0].fromBlock)
+        const to = BigInt(params[0].toBlock)
+        calls.push([from, to])
+        if (to - from + 1n > limit) throw new Error('block range too large')
+        return []
+      },
+    } as unknown as PublicClient
+  }
+
+  it('splits a range the node refuses and covers every block once', async () => {
+    const calls: Array<[bigint, bigint]> = []
+    await fetchRunLogs([clientWith(5000n, calls)], address, topic, 0n, 19_999n)
+    const accepted = calls.filter(([from, to]) => to - from + 1n <= 5000n).sort((a, b) => Number(a[0] - b[0]))
+    expect(accepted[0][0]).toBe(0n)
+    expect(accepted[accepted.length - 1][1]).toBe(19_999n)
+    for (let i = 1; i < accepted.length; i++) expect(accepted[i][0]).toBe(accepted[i - 1][1] + 1n)
+  })
+
+  it('gives up on errors that a smaller range cannot fix', async () => {
+    const failing = { request: async () => { throw new Error('pruned history unavailable') } } as unknown as PublicClient
+    await expect(fetchRunLogs([failing], address, topic, 0n, 49_999n)).rejects.toThrow('pruned')
+  })
+
+  it('falls back to the next client when one cannot answer', async () => {
+    const bad = { request: async () => { throw new Error('pruned history unavailable') } } as unknown as PublicClient
+    const calls: Array<[bigint, bigint]> = []
+    const logs = await fetchRunLogs([bad, clientWith(50_000n, calls)], address, topic, 0n, 49_999n)
+    expect(logs).toEqual([])
+    expect(calls.length).toBe(1)
   })
 })

@@ -1,4 +1,4 @@
-import type { Address, Hash, PublicClient } from 'viem'
+import { decodeEventLog, pad, toHex, type Address, type Hash, type PublicClient } from 'viem'
 import { bscTestnet as fhevmBscTestnet } from '@fhevm/sdk/chains'
 import { privatePayrollAbi, deployBlock, mapWithConcurrency, withRetry, type OnChainRunStatus } from './privatePayroll'
 import { isZeroHandle } from './testTokens'
@@ -240,8 +240,7 @@ export type RunEvent = {
   recipient?: Address
 }
 
-const EVENT_WINDOW_BLOCKS = 2000n
-const EVENT_MAX_WINDOWS = 300
+const EVENT_MAX_WINDOWS = 500
 
 /** Newest block whose timestamp is at or before `timestamp`, searched between `low` and `high`. */
 async function blockAtOrBefore(clients: PublicClient[], timestamp: number, low: bigint, high: bigint): Promise<bigint> {
@@ -266,17 +265,84 @@ export type EventScan = {
   failedRanges: number
 }
 
+/** Consecutive failures per node, so a node that is pruned or rate limited is skipped for a while. */
+const nodeFailures = new WeakMap<PublicClient, { count: number; at: number }>()
+const NODE_MAX_FAILURES = 3
+const NODE_COOLDOWN_MS = 60_000
+
 /** Tries each client in turn and returns the first answer. Public nodes differ in how much history they keep. */
 async function withClients<T>(clients: PublicClient[], fn: (client: PublicClient) => Promise<T>): Promise<T> {
-  let lastError: unknown
-  for (const client of clients) {
+  const now = Date.now()
+  const healthy = clients.filter((client) => {
+    const state = nodeFailures.get(client)
+    return !state || state.count < NODE_MAX_FAILURES || now - state.at > NODE_COOLDOWN_MS
+  })
+  const candidates = healthy.length > 0 ? healthy : clients
+  const errors: unknown[] = []
+  for (const client of candidates) {
     try {
-      return await withRetry(() => fn(client), 1)
+      const result = await withRetry(() => fn(client), 1)
+      nodeFailures.delete(client)
+      return result
     } catch (error) {
-      lastError = error
+      errors.push(error)
+      // Asking for too many blocks says nothing about the node's health; anything else counts against it.
+      if (!isRangeLimitError(error)) {
+        const state = nodeFailures.get(client)
+        nodeFailures.set(client, { count: (state?.count ?? 0) + 1, at: Date.now() })
+      }
     }
   }
-  throw lastError
+  if (errors.length <= 1) throw errors[0]
+  // Keep every node's message so callers can tell "range too large" from "history pruned".
+  const text = errors.map((error) => (error instanceof Error ? error.message : String(error))).join(' | ')
+  throw Object.assign(new Error(text), { cause: errors[errors.length - 1] })
+}
+
+/** True for "block range too large / too many results" errors, where asking for a smaller range can work. */
+export function isRangeLimitError(error: unknown): boolean {
+  const text = error instanceof Error ? `${error.message} ${(error as { details?: string }).details ?? ''}` : String(error)
+  return /block range|max.*range|range.*(large|exceed|limit)|too many|more than \d+|response size|query returned/i.test(text)
+}
+
+type RawLog = { eventName: string; args: { runId?: bigint; recipient?: Address }; blockNumber: bigint; logIndex: number; transactionHash: Hash }
+
+const MAX_WINDOW = 10_000n
+const MIN_WINDOW = 500n
+
+/** Logs of one run in [from, to]. The run id is the first indexed topic of every payroll event, so the node filters for us. */
+export async function fetchRunLogs(clients: PublicClient[], address: Address, runTopic: `0x${string}`, from: bigint, to: bigint): Promise<RawLog[]> {
+  try {
+    const logs = await withClients(clients, (client) => client.request({
+      method: 'eth_getLogs',
+      params: [{ address, fromBlock: toHex(from), toBlock: toHex(to), topics: [null, runTopic] }],
+    })) as Array<{ data: `0x${string}`; topics: [`0x${string}`, ...`0x${string}`[]]; blockNumber: `0x${string}`; logIndex: `0x${string}`; transactionHash: Hash }>
+    const out: RawLog[] = []
+    for (const log of logs) {
+      try {
+        const decoded = decodeEventLog({ abi: privatePayrollAbi, data: log.data, topics: log.topics })
+        out.push({
+          eventName: decoded.eventName as string,
+          args: decoded.args as unknown as RawLog['args'],
+          blockNumber: BigInt(log.blockNumber),
+          logIndex: Number(BigInt(log.logIndex)),
+          transactionHash: log.transactionHash,
+        })
+      } catch {
+        /* an event this ABI does not know: not part of the payroll lifecycle */
+      }
+    }
+    return out
+  } catch (error) {
+    // A node that limits the block range or the result size can often answer two smaller requests.
+    if (to - from + 1n > MIN_WINDOW && isRangeLimitError(error)) {
+      const mid = from + (to - from) / 2n
+      const left = await fetchRunLogs(clients, address, runTopic, from, mid)
+      const right = await fetchRunLogs(clients, address, runTopic, mid + 1n, to)
+      return [...left, ...right]
+    }
+    throw error
+  }
 }
 
 /** Events of one run, scanned in bounded windows from the run's creation block. Never starts at block 0. */
@@ -302,25 +368,18 @@ export async function readRunEvents(
   const fromBlock = start > 2000n ? start - 2000n : start
 
   const windows: Array<{ from: bigint; to: bigint }> = []
-  for (let cursor = fromBlock; cursor <= latest && windows.length < EVENT_MAX_WINDOWS; cursor += EVENT_WINDOW_BLOCKS) {
-    const to = cursor + EVENT_WINDOW_BLOCKS - 1n
+  for (let cursor = fromBlock; cursor <= latest && windows.length < EVENT_MAX_WINDOWS; cursor += MAX_WINDOW) {
+    const to = cursor + MAX_WINDOW - 1n
     windows.push({ from: cursor, to: to > latest ? latest : to })
   }
   const reachedLatest = windows.length === 0 || windows[windows.length - 1].to >= latest
+  const runTopic = pad(toHex(BigInt(runId)), { size: 32 })
 
   let done = 0
   let failedRanges = 0
-  type RawLog = { eventName: string; args: { runId?: bigint; recipient?: Address }; blockNumber: bigint; logIndex: number; transactionHash: Hash }
-  const batches = await mapWithConcurrency(windows, 4, async (range): Promise<RawLog[]> => {
+  const batches = await mapWithConcurrency(windows, 3, async (range): Promise<RawLog[]> => {
     try {
-      const logs = await withClients(clients, (client) => client.getContractEvents({
-        address: contractAddress,
-        abi: privatePayrollAbi,
-        fromBlock: range.from,
-        toBlock: range.to,
-      }))
-      // Every payroll event carries the run id; keep only this run's events.
-      return (logs as unknown as RawLog[]).filter((log) => log.args.runId === BigInt(runId))
+      return await fetchRunLogs(clients, contractAddress, runTopic, range.from, range.to)
     } catch {
       failedRanges += 1
       return []

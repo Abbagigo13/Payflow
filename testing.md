@@ -127,7 +127,7 @@ Current tests (28 passing). The first 21 cover the lifecycle, funding and token 
 - `src/lib/evidence.test.ts` — evidence file formatting.
 - `src/lib/eventLabels.test.ts` — every contract event has a label.
 
-Current result: 73 tests passing across 12 files (including server validation helpers).
+Current result: 85 tests passing across 13 files (including server validation helpers).
 
 ## Frontend browser tests
 

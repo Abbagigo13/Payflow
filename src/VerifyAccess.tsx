@@ -81,7 +81,7 @@ export function AccessChecker(props: Props) {
   return (
     <section className="vp-card" aria-labelledby="vp-access-title">
       <h2 id="vp-access-title">Access checker</h2>
-      <p className="vp-muted">Asks Zama&rsquo;s ACL contract (<span className="mono">{shortAddress(ACL_ADDRESS)}</span>) whether an address may decrypt each encrypted value of this run. Expected: the payroll contract and the administrator can decrypt everything, a recipient can decrypt only their own payment, anyone else nothing.</p>
+      <p className="vp-muted">Asks Zama&rsquo;s ACL contract (<span className="mono">{shortAddress(ACL_ADDRESS)}</span>) whether an address may decrypt each encrypted value of this run. Expected: the payroll contract and the administrator can decrypt everything, a recipient can decrypt only their own payment, anyone else nothing. In a run with one recipient the run total is the same value as that payment, so it shows as decryptable too.</p>
       <div className="vp-presets">
         <button type="button" className="vp-btn vp-btn-ghost" onClick={() => { void run(snapshot.administrator) }}>Administrator</button>
         {snapshot.recipients.map((recipient, index) => (
