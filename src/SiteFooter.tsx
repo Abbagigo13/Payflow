@@ -1,4 +1,4 @@
-import { GITHUB_URL, WORKSPACE_ENABLED } from './lib/site'
+import { GITHUB_URL } from './lib/site'
 
 function FooterBrand() {
   return (
@@ -21,7 +21,7 @@ export function SiteFooter() {
           <a href="/terms">Terms of Service</a>
           <a href="/docs">Documentation</a>
           <a href="/verify">Verify</a>
-          {WORKSPACE_ENABLED && <a href="/workspace">Workspace</a>}
+          <a href="/workspace">Workspace</a>
           <a href={GITHUB_URL} target="_blank" rel="noreferrer">GitHub</a>
         </nav>
         <div className="lp-footer-meta"><span><span className="lp-live-dot" /> BNB testnet</span></div>

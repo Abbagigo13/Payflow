@@ -984,3 +984,14 @@ img { height: auto; }
 .lp-page .lp-header-link { color: rgba(255, 255, 255, .7); }
 
 .route-loading { min-height: 100vh; background: #f7f4f0; }
+
+/* Workspace preview (shown when no backend is configured) */
+.ws-preview-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 28px 0 22px; }
+.ws-preview-card { padding: 18px; border: 1px solid #e7dfd8; border-radius: 14px; background: #fff; }
+.ws-preview-card h2 { margin: 10px 0 6px; font-size: 16px; }
+.ws-preview-card p { margin: 0; font-size: 14px; line-height: 1.55; color: #5f5650; }
+.ws-preview-icon { display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: #fff0ea; color: #d9431b; }
+.ws-preview-note { margin: 0 0 24px; padding: 14px 16px; border: 1px solid #f3c9b8; border-radius: 12px; background: #fff6f2; font-size: 14px; line-height: 1.55; }
+.ws-preview-sub { margin: 0 0 10px; font-size: 18px; }
+.ws-preview-code { margin: 0 0 22px; padding: 16px; overflow-x: auto; border-radius: 12px; background: #17110f; color: #f6efe9; font-size: 13px; line-height: 1.7; }
+@media (max-width: 640px) { .ws-preview-grid { grid-template-columns: 1fr; } }

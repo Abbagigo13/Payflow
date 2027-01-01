@@ -24,7 +24,7 @@ Every `VITE_*` value is public and ends up in the browser bundle. Never put a pr
 | `VITE_BNB_TESTNET_RPC_URL` | Recommended | Your own BNB testnet RPC URL (see the key note below). Built-in public RPCs are used if empty. |
 | `VITE_BNB_TESTNET_RPC_URL_2`, `_3` | Optional | Fallback RPC URLs, tried in order. |
 | `VITE_SEPOLIA_RPC_URL` | Optional | Ethereum Sepolia RPC. The Zama SDK verifies the FHE public key against a contract on Sepolia. Public endpoints are used if empty. |
-| `VITE_API_URL` | Leave unset | Only set it if you host the Workspace backend. When unset, the Workspace link is hidden and `/workspace` shows a notice. |
+| `VITE_API_URL` | Leave unset | Only set it if you host the Workspace backend. When unset, `/workspace` shows a preview page that explains the module and how to run it locally. |
 
 Deploy-only values (`BNB_TESTNET_RPC_URL`, `BNB_TESTNET_PRIVATE_KEY`, `PAYFLOW_CONFIDENTIAL_TOKEN_ADDRESS`) stay on your own machine. Do not add them to Vercel.
 
@@ -40,7 +40,7 @@ If `VITE_BNB_TESTNET_RPC_URL` contains a provider key (for example an Alchemy ke
 - [ ] Open `/privacy` and `/terms`.
 - [ ] Open `/app`, connect a wallet on BNB testnet and click **Get test tokens**.
 - [ ] Create a run, add a payment, approve, fund (confirm each wallet prompt) and check that claims open.
-- [ ] Confirm the Workspace link is not shown (unless you host the backend).
+- [ ] Confirm `/workspace` shows the Workspace preview page (unless you host the backend).
 - [ ] Refresh each deep link once to confirm the rewrites work.
 
 ## The optional Workspace module

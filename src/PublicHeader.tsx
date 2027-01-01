@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { Menu, X } from 'lucide-react'
-import { WORKSPACE_ENABLED } from './lib/site'
 
 /** Header for the public pages (verify, privacy, terms). Collapses into a drawer on tablets and phones. */
 export function PublicHeader() {
@@ -17,7 +16,7 @@ export function PublicHeader() {
           <a href="/" onClick={close}>Home</a>
           <a href="/docs" onClick={close}>Docs</a>
           <a href="/verify" onClick={close}>Verify</a>
-          {WORKSPACE_ENABLED && <a href="/workspace" onClick={close}>Workspace</a>}
+          <a href="/workspace" onClick={close}>Workspace</a>
           <a className="lp-nav-cta" href="/app" onClick={close}>Launch app</a>
         </nav>
         <div className="lp-header-actions">
